@@ -16,11 +16,12 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
     if(!invoiceId || !paymentId || !Number.isSafeInteger(amountMinor) || (amountMinor??0)<=0 || !reason?.trim() || reason.trim().length<3) return reply.code(400).send({error:"invalid_refund_request"});
     const tx=await database.transaction("write");
     try{
-      const source=await tx.execute({sql:`SELECT i.id AS invoice_id,i.status AS invoice_status,p.id AS payment_id,p.amount_minor,v.status AS visit_status
+      const source=await tx.execute({sql:`SELECT i.id AS invoice_id,i.status AS invoice_status,i.service_case_id,p.id AS payment_id,p.amount_minor,v.status AS visit_status
         FROM invoices i JOIN payments p ON p.invoice_id=i.id JOIN visits v ON v.id=i.visit_id
         WHERE i.id=? AND p.id=?`,args:[invoiceId,paymentId]});
       if(!source.rows.length){await tx.rollback();return reply.code(404).send({error:"paid_invoice_or_payment_not_found"});}
       if(source.rows[0].invoice_status==="void"){await tx.rollback();return reply.code(409).send({error:"invoice_void"});}
+      if(source.rows[0].service_case_id){await tx.rollback();return reply.code(409).send({error:"service_case_refund_requires_settlement"});}
       // Reserve amounts from every non-rejected request, not only payouts already executed.
       // This prevents multiple pending requests from collectively exceeding the original payment.
       const reserved=await tx.execute({sql:"SELECT COALESCE(SUM(requested_amount_minor),0) AS total FROM refund_requests WHERE original_payment_id=? AND status IN ('requested','pending_review','approved','paid')",args:[paymentId]});
@@ -104,7 +105,7 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       (SELECT COALESCE(SUM(rp.amount_minor),0) FROM refund_payments rp JOIN refund_requests rr ON rr.id=rp.refund_request_id WHERE rr.original_payment_id=p.id) AS refunded_minor,
       v.status AS visit_status,paypatient.full_name AS patient_name,paypatient.mrn
       FROM invoices i JOIN payments p ON p.invoice_id=i.id JOIN visits v ON v.id=i.visit_id JOIN patients paypatient ON paypatient.id=v.patient_id
-      WHERE i.status IN ('paid','partially_refunded') ORDER BY p.collected_at DESC LIMIT 100`);
+      WHERE i.status IN ('paid','partially_refunded') AND i.service_case_id IS NULL ORDER BY p.collected_at DESC LIMIT 100`);
     await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund_eligible_list.viewed","refund_worklist",actor.sub,JSON.stringify({count:result.rows.length})]});
     return {items:result.rows.filter(row=>Number(row.refunded_minor)<Number(row.amount_minor)).map(row=>({...row,remaining_refundable_minor:Number(row.amount_minor)-Number(row.refunded_minor)}))};
   });

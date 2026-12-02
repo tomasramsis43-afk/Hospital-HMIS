@@ -3,6 +3,9 @@ import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { evaluateDiscountPolicy } from "../../shared/discount-policy.js";
+import { env } from "../../config/env.js";
+import { hospitalDate } from "../../shared/hospital-time.js";
+import { allocateQueueNumber } from "../../shared/queue.js";
 
 type CreateVisitBody = {
   patientId?: string; clinicId?: string; providerId?: string; serviceId?: string;
@@ -38,13 +41,11 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
     const visitNumber=`V-${Date.now()}-${randomInt(1000,9999)}`;
     const invoiceNumber=`INV-${Date.now()}-${randomInt(100,999)}`;
     const currency=String(service.rows[0].currency_code);
-    const queueDate=new Date().toISOString().slice(0,10);
+    const queueDate=hospitalDate(env.hospitalTimezone);
     const tx=await database.transaction("write");
     let queueNumber="";
     try{
-      const queue=await tx.execute({sql:"INSERT INTO queue_counters(clinic_id,queue_date,last_number) VALUES(?,?,1) ON CONFLICT(clinic_id,queue_date) DO UPDATE SET last_number=last_number+1 RETURNING last_number",args:[clinicId,queueDate]});
-      queueNumber=String(queue.rows[0]?.last_number??"").padStart(3,"0");
-      if(!queueNumber) throw new Error("queue_number_allocation_failed");
+      queueNumber=await allocateQueueNumber(tx,clinicId,queueDate);
       await tx.execute({sql:"INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,queue_date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[visitId,visitNumber,patientId,clinicId,providerId,serviceId,queueNumber,queueDate,"awaiting_payment",actor.sub]});
       await tx.execute({sql:"INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,discount_reason,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[invoiceId,invoiceNumber,visitId,price,discount,price-discount,currency,discount?reason:null,"pending",actor.sub]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"visit.created","visit",visitId,JSON.stringify({invoiceId,queueNumber,discountAmountMinor:discount})]});
@@ -62,7 +63,7 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
     if(!actor.sub || !["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
     const clinic=await database.execute({sql:"SELECT id,name_ar,name_en FROM clinics WHERE id=? AND is_active=1",args:[request.params.clinicId]});
     if(!clinic.rows.length) return reply.code(404).send({error:"clinic_not_found"});
-    const queueDate=new Date().toISOString().slice(0,10);
+    const queueDate=hospitalDate(env.hospitalTimezone);
     const result=await database.execute({sql:`SELECT v.id AS visit_id,v.visit_number,v.queue_number,v.status,p.mrn,p.full_name AS patient_name,
       pr.display_name AS provider_name,s.name_ar AS service_name,v.created_at
       FROM visits v JOIN patients p ON p.id=v.patient_id JOIN providers pr ON pr.id=v.provider_id
