@@ -23,3 +23,13 @@ CREATE TABLE IF NOT EXISTS emergency_encounters (
 );
 CREATE INDEX IF NOT EXISTS idx_emergency_status_time ON emergency_encounters(status,registered_at);
 CREATE INDEX IF NOT EXISTS idx_emergency_triage ON emergency_encounters(triage_category_id,status);
+CREATE TABLE IF NOT EXISTS triage_assessments (
+  id TEXT PRIMARY KEY NOT NULL,
+  emergency_encounter_id TEXT NOT NULL REFERENCES emergency_encounters(id),
+  triage_category_id TEXT NOT NULL REFERENCES triage_categories(id),
+  recorded_by TEXT NOT NULL REFERENCES users(id),
+  presenting_symptoms TEXT NOT NULL,
+  vital_signs_json TEXT NOT NULL DEFAULT '{}',
+  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_triage_assessments_encounter ON triage_assessments(emergency_encounter_id,recorded_at);
