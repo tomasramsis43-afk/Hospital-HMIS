@@ -51,8 +51,8 @@ export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>
   app.get("/api/emergency/queue",{preHandler:requireAuth},async(request,reply)=>{
     const actor=request.user as {sub?:string;role?:string};
     if(!actor.sub || !["system_admin","emergency","medical_director","auditor"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
-    const result=await database.execute(`SELECT e.id,e.encounter_number,e.patient_id,e.temporary_patient_name,e.status,e.presenting_complaint,e.registered_at,t.code AS triage_code,t.name_ar AS triage_name
-      FROM emergency_encounters e LEFT JOIN triage_categories t ON t.id=e.triage_category_id
+    const result=await database.execute(`SELECT e.id,e.encounter_number,e.patient_id,p.mrn AS patient_mrn,p.full_name AS patient_name,e.temporary_patient_name,e.status,e.presenting_complaint,e.registered_at,t.code AS triage_code,t.name_ar AS triage_name
+      FROM emergency_encounters e LEFT JOIN patients p ON p.id=e.patient_id LEFT JOIN triage_categories t ON t.id=e.triage_category_id
       WHERE e.status NOT IN ('discharged','transferred') ORDER BY e.registered_at ASC LIMIT 200`);
     await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"emergency_queue.viewed","emergency_queue",actor.sub,JSON.stringify({count:result.rows.length})]});
     return {items:result.rows};
@@ -66,7 +66,7 @@ export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>
     const current=await database.execute({sql:"SELECT status FROM emergency_encounters WHERE id=?",args:[request.params.id]});
     if(!current.rows.length) return reply.code(404).send({error:"emergency_encounter_not_found"});
     const prior=String(current.rows[0].status);
-    const allowed=(prior==="registered" || prior==="triaged") && next==="in_care" || prior==="in_care" && ["admitted","discharged","transferred"].includes(next??"");
+    const allowed=(prior==="registered" || prior==="triaged") && next==="in_care" || (prior==="in_care" && ["admitted","discharged","transferred"].includes(next??"")) || (prior==="admitted" && ["discharged","transferred"].includes(next??""));
     if(!allowed) return reply.code(409).send({error:"invalid_status_transition"});
     await database.batch([
       {sql:"UPDATE emergency_encounters SET status=? WHERE id=?",args:[next,request.params.id]},
