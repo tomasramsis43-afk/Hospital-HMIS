@@ -56,6 +56,22 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
     return reply.code(201).send({visitId,visitNumber,queueNumber,status:"awaiting_payment",invoice:{id:invoiceId,invoiceNumber,originalAmountMinor:price,discountAmountMinor:discount,finalAmountMinor:price-discount,currencyCode:currency,status:"pending"}});
   });
 
+  app.get<{Params:{clinicId:string}}>("/api/clinics/:clinicId/queue",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const clinic=await database.execute({sql:"SELECT id,name_ar,name_en FROM clinics WHERE id=? AND is_active=1",args:[request.params.clinicId]});
+    if(!clinic.rows.length) return reply.code(404).send({error:"clinic_not_found"});
+    const queueDate=new Date().toISOString().slice(0,10);
+    const result=await database.execute({sql:`SELECT v.id AS visit_id,v.visit_number,v.queue_number,v.status,p.mrn,p.full_name AS patient_name,
+      pr.display_name AS provider_name,s.name_ar AS service_name,v.created_at
+      FROM visits v JOIN patients p ON p.id=v.patient_id JOIN providers pr ON pr.id=v.provider_id
+      JOIN service_catalog s ON s.id=v.service_id
+      WHERE v.clinic_id=? AND v.queue_date=? AND v.status='paid_waiting'
+      ORDER BY v.queue_number ASC LIMIT 200`,args:[request.params.clinicId,queueDate]});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"clinic.queue_viewed","clinic",request.params.clinicId,JSON.stringify({queueDate,count:result.rows.length})]});
+    return {clinic:clinic.rows[0],queueDate,items:result.rows};
+  });
+
   app.get("/api/reception/pending-payment", {preHandler:requireAuth}, async (request, reply) => {
     const actor=request.user as {sub?:string;role?:string};
     if(!actor.sub || !["system_admin","reception","cashier","auditor"].includes(actor.role ?? "")) return reply.code(403).send({error:"forbidden"});
