@@ -62,7 +62,7 @@ export async function registerInventoryRoutes(app:FastifyInstance):Promise<void>
  });
  app.post<{Body:{type?:string;warehouseId?:string;destinationWarehouseId?:string;department?:string;reference?:string;reason?:string;adjustmentDirection?:string;lines?:Line[]}}>("/api/inventory/movements",{preHandler:requireAuth},async(request,reply)=>{
   const a=actorOf(request);if(!a.sub||!stockRoles.includes(a.role??""))return reply.code(403).send({error:"inventory_operator_required"});
-  const b=request.body??{};const type=b.type;
+  const b=request.body??{};const type=b.type??"";
   if(!["receipt","issue","transfer","adjustment"].includes(type??"")||!b.warehouseId||!validText(b.reason,500)||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>100||b.lines.some(x=>!x.itemId||!validQty(x.quantity)||!Number.isSafeInteger(x.unitCostMinor??0)||(x.unitCostMinor??0)<0))return reply.code(400).send({error:"invalid_inventory_movement"});
   if(type==="transfer"&&(!b.destinationWarehouseId||b.destinationWarehouseId===b.warehouseId))return reply.code(400).send({error:"different_destination_warehouse_required"});
   if(type==="issue"&&!validText(b.department,120))return reply.code(400).send({error:"department_required_for_issue"});
@@ -72,7 +72,7 @@ export async function registerInventoryRoutes(app:FastifyInstance):Promise<void>
   try{
    const wh=await tx.execute({sql:"SELECT id FROM inventory_warehouses WHERE id=? AND is_active=1",args:[b.warehouseId]});if(!wh.rows.length){await tx.rollback();return reply.code(404).send({error:"active_warehouse_not_found"});}
    if(type==="transfer"){const dest=await tx.execute({sql:"SELECT id FROM inventory_warehouses WHERE id=? AND is_active=1",args:[b.destinationWarehouseId!]});if(!dest.rows.length){await tx.rollback();return reply.code(404).send({error:"destination_warehouse_not_found"});}}
-   await tx.execute({sql:"INSERT INTO inventory_movements(id,movement_number,movement_type,warehouse_id,destination_warehouse_id,department,reference,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?)",args:[movementId,movementNumber,type==="transfer"?"transfer_out":type,b.warehouseId,type==="transfer"?b.destinationWarehouseId??null:null,b.department?.trim()??null,b.reference?.trim()??null,b.reason.trim(),a.sub]});
+   await tx.execute({sql:"INSERT INTO inventory_movements(id,movement_number,movement_type,warehouse_id,destination_warehouse_id,department,reference,reason,created_by) VALUES(?,?,?,?,?,?,?,?,?)",args:[movementId,movementNumber,type==="transfer"?"transfer_out":type,b.warehouseId,type==="transfer"?b.destinationWarehouseId??null:null,b.department?.trim()??null,b.reference?.trim()??null,b.reason!.trim(),a.sub]});
    for(const [itemId,line] of aggregated){
     const item=await tx.execute({sql:"SELECT id FROM inventory_items WHERE id=? AND is_active=1",args:[itemId]});if(!item.rows.length)throw new Error("invalid_item");
     const lineId=randomUUID();await tx.execute({sql:"INSERT INTO inventory_movement_lines(id,movement_id,item_id,quantity,unit_cost_minor) VALUES(?,?,?,?,?)",args:[lineId,movementId,itemId,line.quantity,line.cost]});
