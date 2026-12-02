@@ -14,7 +14,8 @@
 - Cashier full-payment posting with idempotency, internal paper receipt book sequence tracking, and a patient-facing receipt payload that omits internal book details.
 - Refund request, finance approval, additional medical-director approval after consultation has begun, and cashier payout workflow.
 - Security headers, allowlisted CORS, and API rate limiting.
-- Inpatient foundation: ward/room/bed setup, bed occupancy board, admission registration, bed transfers, discharge recording, role checks, and append-only audit events; active bed and active admission uniqueness are enforced by database indexes.\n- General medical-supplies inventory, separate from pharmacy medicines: warehouses, units of measure, item catalogue, reorder thresholds, balances, receiving, department issue, inter-warehouse transfers, supervisor-only positive/negative adjustments, immutable stock ledger, database-enforced non-negative balances, movement history, and audit events. The initial operator role reuses `pharmacy` until a dedicated storekeeper role is designed.
+- Inpatient foundation: ward/room/bed setup, bed occupancy board, admission registration, bed transfers, discharge recording, role checks, and append-only audit events; active bed and active admission uniqueness are enforced by database indexes.
+- General medical-supplies inventory, separate from pharmacy medicines: warehouses, units of measure, item catalogue, reorder thresholds, balances, receiving, department issue, inter-warehouse transfers, supervisor-only positive/negative adjustments, immutable stock ledger, database-enforced non-negative balances, movement history, and audit events. The initial operator role reuses `pharmacy` until a dedicated storekeeper role is designed.
 - GitHub Actions CI workflow definition and API workflow/security documentation.
 
 ## Not yet implemented or verified
