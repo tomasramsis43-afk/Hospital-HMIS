@@ -15,7 +15,7 @@ export async function signIn(username:string,password:string):Promise<{accessTok
 
 export function formatMinor(amountMinor:number,currencyCode:string,locale:"ar"|"en"):string{
   try{
-    const digits=new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode}).resolvedOptions().maximumFractionDigits;
+    const digits=new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode}).resolvedOptions().maximumFractionDigits ?? 2;
     return new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(amountMinor/10**digits);
   }catch{return `${amountMinor} ${currencyCode}`;}
 }
