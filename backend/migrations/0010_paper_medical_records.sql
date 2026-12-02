@@ -46,3 +46,5 @@ CREATE TRIGGER IF NOT EXISTS medical_document_amendments_no_delete
 BEFORE DELETE ON medical_document_amendments BEGIN SELECT RAISE(ABORT,'medical document amendments are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS medical_documents_no_delete
 BEFORE DELETE ON medical_documents BEGIN SELECT RAISE(ABORT,'medical documents cannot be deleted'); END;
+CREATE TRIGGER IF NOT EXISTS medical_documents_no_update
+BEFORE UPDATE ON medical_documents BEGIN SELECT RAISE(ABORT,'medical source documents are immutable; append an amendment'); END;
