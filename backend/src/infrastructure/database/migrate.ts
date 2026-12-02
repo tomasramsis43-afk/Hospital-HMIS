@@ -1,0 +1,24 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { database } from "./client.js";
+
+const migrations = ["0001_initial.sql", "0002_core_domain.sql"];
+
+export async function runMigrations(): Promise<void> {
+  await database.executeMultiple("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));");
+  for (const version of migrations) {
+    const existing = await database.execute({
+      sql: "SELECT version FROM schema_migrations WHERE version = ?",
+      args: [version],
+    });
+    if (existing.rows.length > 0) continue;
+
+    const sql = await readFile(resolve(process.cwd(), "migrations", version), "utf8");
+    // executeMultiple runs the SQL statements in order. Record the migration only after it succeeds.
+    await database.executeMultiple(sql);
+    await database.execute({
+      sql: "INSERT INTO schema_migrations(version) VALUES (?)",
+      args: [version],
+    });
+  }
+}
