@@ -1,0 +1,94 @@
+import type { FastifyInstance } from "fastify";
+import { randomInt, randomUUID } from "node:crypto";
+import { database } from "../../infrastructure/database/client.js";
+import { requireAuth } from "../auth/auth.routes.js";
+
+type RequestBody={invoiceId?:string;paymentId?:string;amountMinor?:number;reason?:string};
+type ApprovalBody={decision?:"approved"|"rejected";note?:string};
+type ExecuteBody={refundRequestId?:string;method?:"cash"|"card"|"bank_transfer"|"other";receiptBookId?:string;idempotencyKey?:string};
+
+export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
+  app.post<{Body:RequestBody}>("/api/refunds/requests",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const {invoiceId,paymentId,amountMinor,reason}=request.body??{};
+    if(!invoiceId || !paymentId || !Number.isSafeInteger(amountMinor) || (amountMinor??0)<=0 || !reason?.trim() || reason.trim().length<3) return reply.code(400).send({error:"invalid_refund_request"});
+    const tx=await database.transaction("write");
+    try{
+      const source=await tx.execute({sql:`SELECT i.id AS invoice_id,i.status AS invoice_status,p.id AS payment_id,p.amount_minor,v.status AS visit_status
+        FROM invoices i JOIN payments p ON p.invoice_id=i.id JOIN visits v ON v.id=i.visit_id
+        WHERE i.id=? AND p.id=?`,args:[invoiceId,paymentId]});
+      if(!source.rows.length){await tx.rollback();return reply.code(404).send({error:"paid_invoice_or_payment_not_found"});}
+      if(source.rows[0].invoice_status==="void"){await tx.rollback();return reply.code(409).send({error:"invoice_void"});}
+      const already=await tx.execute({sql:"SELECT COALESCE(SUM(amount_minor),0) AS total FROM refund_payments WHERE refund_request_id IN (SELECT id FROM refund_requests WHERE invoice_id=?)",args:[invoiceId]});
+      const outstanding=Number(source.rows[0].amount_minor)-Number(already.rows[0]?.total??0);
+      if(amountMinor!>outstanding){await tx.rollback();return reply.code(409).send({error:"refund_exceeds_net_paid_amount",remainingRefundableMinor:outstanding});}
+      const requiresClinical= ["in_consultation","completed"].includes(String(source.rows[0].visit_status));
+      const id=randomUUID();
+      await tx.execute({sql:"INSERT INTO refund_requests(id,invoice_id,original_payment_id,requested_amount_minor,reason,requested_by,status) VALUES(?,?,?,?,?,?,?)",args:[id,invoiceId,paymentId,amountMinor,reason.trim(),actor.sub,requiresClinical?"pending_review":"requested"]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.requested","refund_request",id,JSON.stringify({invoiceId,paymentId,amountMinor,requiresClinical})]});
+      await tx.commit();
+      return reply.code(201).send({id,status:requiresClinical?"pending_review":"requested",amountMinor,requiresClinicalReview:requiresClinical});
+    }catch(error){await tx.rollback();app.log.error({err:error},"Refund request failed");return reply.code(500).send({error:"refund_request_failed"});}
+  });
+
+  app.post<{Params:{id:string};Body:ApprovalBody}>("/api/refunds/:id/approve",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["finance","medical_director"].includes(actor.role??"")) return reply.code(403).send({error:"independent_approval_role_required"});
+    const decision=request.body?.decision;
+    if(!["approved","rejected"].includes(decision??"")) return reply.code(400).send({error:"invalid_decision"});
+    const tx=await database.transaction("write");
+    try{
+      const refund=await tx.execute({sql:"SELECT id,status,requested_amount_minor,invoice_id FROM refund_requests WHERE id=?",args:[request.params.id]});
+      if(!refund.rows.length){await tx.rollback();return reply.code(404).send({error:"refund_not_found"});}
+      if(!["requested","pending_review"].includes(String(refund.rows[0].status))){await tx.rollback();return reply.code(409).send({error:"refund_not_awaiting_approval"});}
+      await tx.execute({sql:"INSERT INTO refund_approvals(id,refund_request_id,approver_user_id,approval_role,decision,note) VALUES(?,?,?,?,?,?)",args:[randomUUID(),request.params.id,actor.sub,actor.role,decision,request.body?.note?.trim()??null]});
+      if(decision==="rejected"){
+        await tx.execute({sql:"UPDATE refund_requests SET status='rejected',approved_by=? WHERE id=?",args:[actor.sub,request.params.id]});
+      }else{
+        const count=await tx.execute({sql:"SELECT COUNT(DISTINCT approval_role) AS total FROM refund_approvals WHERE refund_request_id=? AND decision='approved'",args:[request.params.id]});
+        const needed=refund.rows[0].status==="pending_review"?2:1;
+        if(Number(count.rows[0]?.total??0)>=needed){
+          await tx.execute({sql:"UPDATE refund_requests SET status='approved',approved_amount_minor=requested_amount_minor,approved_by=? WHERE id=?",args:[actor.sub,request.params.id]});
+        }
+      }
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.reviewed","refund_request",request.params.id,JSON.stringify({decision,role:actor.role})]});
+      await tx.commit();
+      return {status:decision==="rejected"?"rejected":"approval_recorded"};
+    }catch(error){await tx.rollback();app.log.error({err:error},"Refund approval failed");return reply.code(409).send({error:"approval_conflict_or_failure"});}
+  });
+
+  app.post<{Body:ExecuteBody}>("/api/refunds/execute",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","cashier"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const {refundRequestId,method,receiptBookId,idempotencyKey}=request.body??{};
+    if(!refundRequestId || !receiptBookId || !["cash","card","bank_transfer","other"].includes(method??"") || !idempotencyKey || idempotencyKey.length<12 || idempotencyKey.length>128) return reply.code(400).send({error:"invalid_refund_execution"});
+    const tx=await database.transaction("write");
+    try{
+      const duplicate=await tx.execute({sql:"SELECT id FROM refund_payments WHERE idempotency_key=?",args:[idempotencyKey]});
+      if(duplicate.rows.length){await tx.rollback();return {status:"already_processed",refundPaymentId:duplicate.rows[0].id};}
+      const refund=await tx.execute({sql:"SELECT id,invoice_id,original_payment_id,approved_amount_minor,status FROM refund_requests WHERE id=?",args:[refundRequestId]});
+      if(!refund.rows.length || refund.rows[0].status!=="approved"){await tx.rollback();return reply.code(409).send({error:"refund_not_approved"});}
+      const paid=await tx.execute({sql:"SELECT COALESCE(SUM(amount_minor),0) AS total FROM refund_payments WHERE refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=?)",args:[refund.rows[0].original_payment_id]});
+      const original=await tx.execute({sql:"SELECT amount_minor FROM payments WHERE id=?",args:[refund.rows[0].original_payment_id]});
+      const amount=Number(refund.rows[0].approved_amount_minor);
+      if(!original.rows.length || Number(paid.rows[0]?.total??0)+amount>Number(original.rows[0].amount_minor)){await tx.rollback();return reply.code(409).send({error:"refund_exceeds_remaining_payment"});}
+      const book=await tx.execute({sql:"SELECT id,sequence_from,sequence_to,last_used_sequence,assigned_to,status FROM receipt_books WHERE id=?",args:[receiptBookId]});
+      if(!book.rows.length || book.rows[0].status!=="active" || (book.rows[0].assigned_to!==actor.sub && actor.role!=="system_admin")){await tx.rollback();return reply.code(403).send({error:"payout_book_not_assigned_or_active"});}
+      const last=book.rows[0].last_used_sequence===null?Number(book.rows[0].sequence_from)-1:Number(book.rows[0].last_used_sequence);
+      const next=last+1;
+      if(next>Number(book.rows[0].sequence_to)){await tx.rollback();return reply.code(409).send({error:"payout_book_exhausted"});}
+      await tx.execute({sql:"UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?",args:[next,receiptBookId,last]});
+      const id=randomUUID(), refundNumber=`RFN-${Date.now()}-${randomInt(1000,9999)}`;
+      await tx.execute({sql:"INSERT INTO refund_payments(id,refund_request_id,amount_minor,method,cashier_user_id,idempotency_key,receipt_book_id,physical_receipt_sequence) VALUES(?,?,?,?,?,?,?,?)",args:[id,refundRequestId,amount,method,actor.sub,idempotencyKey,receiptBookId,next]});
+      await tx.execute({sql:"UPDATE refund_requests SET status='paid' WHERE id=? AND status='approved'",args:[refundRequestId]});
+      const totals=await tx.execute({sql:"SELECT p.amount_minor,COALESCE(SUM(rp.amount_minor),0) AS refunded FROM payments p LEFT JOIN refund_payments rp ON rp.refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=p.id) WHERE p.id=? GROUP BY p.id",args:[refund.rows[0].original_payment_id]});
+      const invoiceStatus=Number(totals.rows[0].refunded)>=Number(totals.rows[0].amount_minor)?"refunded":"partially_refunded";
+      await tx.execute({sql:"UPDATE invoices SET status=? WHERE id=?",args:[invoiceStatus,refund.rows[0].invoice_id]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.paid","refund_payment",id,JSON.stringify({refundRequestId,amountMinor:amount,receiptBookId,physicalReceiptSequence:next})]});
+      await tx.commit();
+      // The patient-facing response omits internal payout book and paper sequence.
+      return reply.code(201).send({status:"paid",refundNumber,amountMinor:amount,method,refundedAt:new Date().toISOString()});
+    }catch(error){await tx.rollback();app.log.error({err:error},"Refund execution failed");return reply.code(409).send({error:"refund_execution_failed"});}
+  });
+}
