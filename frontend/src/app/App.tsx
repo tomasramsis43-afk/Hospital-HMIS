@@ -18,6 +18,18 @@ const nav = [
   { key: "reports", icon: Activity }, { key: "emergency", icon: Siren }, { key: "settings", icon: Settings },
 ] as const;
 
+const navPermissions: Record<string,string[]> = {
+  overview:["system_admin","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor","emergency","medical_director"],
+  patients:["system_admin","reception","medical_records","auditor"],
+  reception:["system_admin","reception"],
+  cashier:["system_admin","cashier"],
+  clinics:["system_admin","reception"],
+  lab:["system_admin","lab"],
+  reports:["system_admin","finance","auditor","medical_director"],
+  emergency:["system_admin","emergency","medical_director","auditor"],
+  settings:["system_admin"]
+};
+
 export default function App() {
   const [language, setLanguage] = useState<Language>("ar");
   const [active, setActive] = useState("overview");
@@ -37,7 +49,7 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><HeartPulse size={23}/></div><div><strong>{t.brand}</strong><span>{t.subtitle}</span></div></div>
       <div className="nav-caption">{isArabic ? "القائمة الرئيسية" : "MAIN MENU"}</div>
-      <nav>{nav.map(({key, icon: Icon}) => <button key={key} className={active === key ? "nav-item active" : "nav-item"} onClick={() => setActive(key)}><Icon size={18}/><span>{t[key as keyof typeof t]}</span></button>)}</nav>
+      <nav>{nav.filter(item => navPermissions[item.key]?.includes(currentUser?.role ?? "")).map(({key, icon: Icon}) => <button key={key} className={active === key ? "nav-item active" : "nav-item"} onClick={() => setActive(key)}><Icon size={18}/><span>{t[key as keyof typeof t]}</span></button>)}</nav>
       <div className="sidebar-foot"><div className="secure-icon"><ShieldCheck size={18}/></div><div><b>{t.status}</b><small>{t.statusText}</small></div></div>
     </aside>
     <main className="main-area">
