@@ -4,7 +4,7 @@ import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 
 type Actor={sub?:string;role?:string};
-const operationalRoles=["system_admin","reception","emergency","medical_director","medical_records"];
+const operationalRoles=["system_admin","reception","emergency","medical_director","medical_records","auditor"];
 const configRoles=["system_admin"];
 function actorOf(request:{user:unknown}):Actor{return request.user as Actor;}
 
@@ -38,7 +38,7 @@ export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>
   app.post<{Body:{wardId?:string;roomNumber?:string;roomType?:string;bedNumbers?:string[]}}>("/api/inpatient/rooms",{preHandler:requireAuth},async(request,reply)=>{
     const actor=actorOf(request);if(!actor.sub||!configRoles.includes(actor.role??""))return reply.code(403).send({error:"system_admin_required"});
     const {wardId,roomNumber,roomType="standard",bedNumbers}=request.body??{};
-    if(!wardId||!roomNumber?.trim()||roomNumber.length>30||!Array.isArray(bedNumbers)||bedNumbers.length<1||bedNumbers.length>20||bedNumbers.some(x=>typeof x!=="string"||!x.trim()||x.length>20)||new Set(bedNumbers).size!==bedNumbers.length)return reply.code(400).send({error:"valid_room_and_unique_bed_numbers_required"});
+    if(!wardId||!roomNumber?.trim()||roomNumber.length>30||typeof roomType!=="string"||roomType.length>40||!Array.isArray(bedNumbers)||bedNumbers.length<1||bedNumbers.length>20||bedNumbers.some(x=>typeof x!=="string"||!x.trim()||x.length>20)||new Set(bedNumbers).size!==bedNumbers.length)return reply.code(400).send({error:"valid_room_and_unique_bed_numbers_required"});
     const ward=await database.execute({sql:"SELECT id FROM inpatient_wards WHERE id=? AND is_active=1",args:[wardId]});if(!ward.rows.length)return reply.code(404).send({error:"active_ward_not_found"});
     const roomId=randomUUID(),statements=[{sql:"INSERT INTO inpatient_rooms(id,ward_id,room_number,room_type) VALUES(?,?,?,?)",args:[roomId,wardId,roomNumber.trim(),roomType.slice(0,40)]},...bedNumbers.map(b=>({sql:"INSERT INTO inpatient_beds(id,room_id,bed_number) VALUES(?,?,?)",args:[randomUUID(),roomId,b.trim()]})),{sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"inpatient.room.created","inpatient_room",roomId,JSON.stringify({wardId,roomNumber,bedCount:bedNumbers.length})]}];
     try{await database.batch(statements,"write");}catch{return reply.code(409).send({error:"room_or_bed_number_conflict"});}return reply.code(201).send({roomId,bedCount:bedNumbers.length});
@@ -46,8 +46,8 @@ export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>
 
   app.post<{Body:{patientId?:string;patientMrn?:string;bedId?:string;visitId?:string;emergencyEncounterId?:string;admissionReason?:string}}>("/api/inpatient/admissions",{preHandler:requireAuth},async(request,reply)=>{
     const actor=actorOf(request);if(!actor.sub||!operationalRoles.includes(actor.role??""))return reply.code(403).send({error:"admissions_role_required"});
-    const body=request.body??{};if((!body.patientId&&!body.patientMrn)||!body.bedId||!body.admissionReason?.trim()||body.admissionReason.length>2000)return reply.code(400).send({error:"patient_bed_and_admission_reason_required"});
-    const patient=await database.execute({sql:"SELECT id FROM patients WHERE (id=? OR mrn=?) AND status='active'",args:[body.patientId??"",body.patientMrn??""]});if(!patient.rows.length)return reply.code(404).send({error:"active_patient_not_found"});
+    const body=request.body??{};if((!body.patientId&&!body.patientMrn)||!body.bedId||!body.admissionReason?.trim()||body.admissionReason.length>2000||(body.visitId&&body.emergencyEncounterId))return reply.code(400).send({error:"patient_bed_and_admission_reason_required"});
+    const patient=await database.execute({sql:body.patientId&&body.patientMrn?"SELECT id FROM patients WHERE id=? AND mrn=? AND status='active'":body.patientId?"SELECT id FROM patients WHERE id=? AND status='active'":"SELECT id FROM patients WHERE mrn=? AND status='active'",args:body.patientId&&body.patientMrn?[body.patientId,body.patientMrn]:body.patientId?[body.patientId]:[body.patientMrn??""]});if(!patient.rows.length)return reply.code(404).send({error:"active_patient_not_found"});
     const patientId=String(patient.rows[0].id),admissionId=randomUUID(),assignmentId=randomUUID(),admissionNumber="IP-"+Date.now().toString(36).toUpperCase()+"-"+randomUUID().slice(0,6).toUpperCase();
     const tx=await database.transaction("write");try{
       const bed=await tx.execute({sql:"SELECT b.id,b.status FROM inpatient_beds b JOIN inpatient_rooms r ON r.id=b.room_id JOIN inpatient_wards w ON w.id=r.ward_id WHERE b.id=? AND r.is_active=1 AND w.is_active=1",args:[body.bedId]});
