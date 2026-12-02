@@ -13,9 +13,28 @@ export async function signIn(username:string,password:string):Promise<{accessTok
   return api("/api/auth/login",{method:"POST",body:JSON.stringify({username,password})});
 }
 
+export function currencyDigits(currencyCode:string):number{
+  try{return new Intl.NumberFormat("en",{style:"currency",currency:currencyCode}).resolvedOptions().maximumFractionDigits ?? 2;}
+  catch{return 2;}
+}
+
 export function formatMinor(amountMinor:number,currencyCode:string,locale:"ar"|"en"):string{
   try{
-    const digits=new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode}).resolvedOptions().maximumFractionDigits ?? 2;
+    const digits=currencyDigits(currencyCode);
     return new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(amountMinor/10**digits);
   }catch{return `${amountMinor} ${currencyCode}`;}
+}
+
+export function parseMajorToMinor(value:string,currencyCode:string):number|null{
+  const digits=currencyDigits(currencyCode);
+  const match=/^(\d{1,12})(?:\.(\d+))?$/.exec(value.trim());
+  if(!match) return null;
+  const fraction=match[2]??"";
+  if(fraction.length>digits) return null;
+  return Number(match[1])*10**digits+Number(fraction.padEnd(digits,"0")||"0");
+}
+
+export function formatMinorInput(amountMinor:number,currencyCode:string):string{
+  const digits=currencyDigits(currencyCode);
+  return digits===0?String(amountMinor):(amountMinor/10**digits).toFixed(digits);
 }
