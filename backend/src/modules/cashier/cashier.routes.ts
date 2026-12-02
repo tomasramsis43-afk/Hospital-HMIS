@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { Row } from "@libsql/client";
 import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
@@ -9,7 +10,7 @@ const receiptSelect=`SELECT pay.payment_number,pay.amount_minor,pay.currency_cod
   i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor,i.id AS invoice_id
   FROM payments pay JOIN invoices i ON i.id=pay.invoice_id JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id
   JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id`;
-function patientReceipt(row:any){
+function patientReceipt(row:Row){
   return {status:"paid",receiptNumber:row.payment_number,amountMinor:Number(row.amount_minor),currencyCode:row.currency_code,method:row.method,paidAt:row.collected_at,
     patient:{name:row.patient_name,mrn:row.mrn},visit:{number:row.visit_number,queueNumber:row.queue_number,clinic:row.clinic_name,provider:row.provider_name,service:row.service_name},
     invoice:{number:row.invoice_number,originalAmountMinor:Number(row.original_amount_minor),discountAmountMinor:Number(row.discount_amount_minor),finalAmountMinor:Number(row.final_amount_minor)}};
