@@ -53,3 +53,6 @@ END;
 CREATE TRIGGER IF NOT EXISTS inventory_ledger_prevent_negative BEFORE INSERT ON inventory_ledger
 WHEN COALESCE((SELECT quantity FROM inventory_balances WHERE warehouse_id=NEW.warehouse_id AND item_id=NEW.item_id),0)+NEW.quantity_delta < -0.000001
 BEGIN SELECT RAISE(ABORT,'insufficient_inventory_balance'); END;
+
+CREATE TRIGGER IF NOT EXISTS inventory_movements_no_update BEFORE UPDATE ON inventory_movements BEGIN SELECT RAISE(ABORT,'inventory movements are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS inventory_movements_no_delete BEFORE DELETE ON inventory_movements BEGIN SELECT RAISE(ABORT,'inventory movements are append-only'); END;
