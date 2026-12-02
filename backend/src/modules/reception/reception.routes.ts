@@ -62,6 +62,7 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
     const result=await database.execute(`SELECT v.id AS visit_id,v.visit_number,v.queue_number,p.mrn,p.full_name AS patient_name,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name,i.id AS invoice_id,i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor,i.currency_code,i.discount_reason
       FROM visits v JOIN patients p ON p.id=v.patient_id JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id JOIN invoices i ON i.visit_id=v.id
       WHERE v.status='awaiting_payment' AND i.status='pending' ORDER BY v.created_at ASC LIMIT 100`);
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"cashier_worklist.viewed","invoice_worklist",actor.sub,JSON.stringify({count:result.rows.length})]});
     return {items:result.rows};
   });
 }
