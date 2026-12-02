@@ -79,3 +79,12 @@ The frontend includes Arabic/English A4 print templates for outpatient consultat
 - `POST /api/inpatient/admissions/:id/discharge`: configured clinical/medical-records roles record discharge with a mandatory note. Discharge is not blocked by payment status.
 - Database uniqueness constraints prevent multiple active occupants per bed and multiple active bed assignments/admissions for the same patient. Assignment history is append-only.
 - Limitations: no nursing charting, medication administration record, inpatient billing, physician order integration, discharge-summary approval, bed cleaning/turnover workflow, or end-to-end concurrency tests yet. The interface records operational events but does not replace the signed paper clinical decision.
+
+## General supplies inventory (migration 0015)
+- `GET /api/inventory/warehouses`, `/units`, `/items`, `/balances`, `/low-stock`, and `/movements` provide authenticated read views.
+- `POST /api/inventory/warehouses`, `/units`, and `/items` are restricted to `system_admin`.
+- `POST /api/inventory/movements` supports `receipt`, `issue`, `transfer`, and `adjustment`. Each request includes a warehouse, reason, and 1–100 item lines. Issues require a department; transfers require a different active destination warehouse.
+- Stock operations currently use `system_admin` and `pharmacy` as operator roles. Adjustments are system-admin-only and require `adjustmentDirection: increase|decrease`. A dedicated storekeeper role and approval delegation should be introduced before broad operational rollout.
+- Movement posting runs in a libSQL write transaction. Each movement line produces immutable ledger entries; database triggers update balances and reject any operation that would make a warehouse/item balance negative. Transfer postings debit the source and credit the destination in the same transaction.
+- Medicines are intentionally excluded: medication lots and dispensing remain in the pharmacy module.
+- Current scope does not yet include purchase orders, supplier invoices, costing/valuation, barcode workflows, batch/serial tracking for equipment, or physical count sheets with dual approval.
