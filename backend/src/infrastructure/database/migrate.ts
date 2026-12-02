@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { database } from "./client.js";
 
-const migrations = ["0001_initial.sql", "0002_core_domain.sql", "0003_users_auth.sql", "0004_patient_indexes.sql"];
+const migrations = ["0001_initial.sql", "0002_core_domain.sql", "0003_users_auth.sql", "0004_patient_indexes.sql", "0005_reception_discount_policy.sql"];
 
 export async function runMigrations(): Promise<void> {
   await database.executeMultiple("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY NOT NULL, applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));");
