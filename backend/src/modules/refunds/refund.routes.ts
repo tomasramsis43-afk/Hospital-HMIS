@@ -46,9 +46,10 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       if(decision==="rejected"){
         await tx.execute({sql:"UPDATE refund_requests SET status='rejected',approved_by=? WHERE id=?",args:[actor.sub,request.params.id]});
       }else{
-        const count=await tx.execute({sql:"SELECT COUNT(DISTINCT approval_role) AS total FROM refund_approvals WHERE refund_request_id=? AND decision='approved'",args:[request.params.id]});
-        const needed=refund.rows[0].status==="pending_review"?2:1;
-        if(Number(count.rows[0]?.total??0)>=needed){
+        const count=await tx.execute({sql:"SELECT approval_role FROM refund_approvals WHERE refund_request_id=? AND decision='approved'",args:[request.params.id]});
+        const roles=new Set(count.rows.map(row=>String(row.approval_role)));
+        const ready=refund.rows[0].status==="pending_review" ? roles.has("finance") && roles.has("medical_director") : roles.has("finance");
+        if(ready){
           await tx.execute({sql:"UPDATE refund_requests SET status='approved',approved_amount_minor=requested_amount_minor,approved_by=? WHERE id=?",args:[actor.sub,request.params.id]});
         }
       }
