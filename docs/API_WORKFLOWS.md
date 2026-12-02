@@ -1,0 +1,33 @@
+# Implemented API workflows
+
+All endpoints except health probes require a short-lived JWT, unless explicitly noted.
+
+## Initial setup
+- Configure `TURSO_DATABASE_URL`, a newly rotated `TURSO_AUTH_TOKEN`, `JWT_SECRET` (32+ random bytes), and a one-time `BOOTSTRAP_ADMIN_TOKEN`.
+- Run `npm run migrate` from `backend/` against a disposable database first.
+- Call `POST /api/auth/bootstrap-admin` once with the bootstrap token, username, display name, and a password of at least 12 characters.
+- Remove `BOOTSTRAP_ADMIN_TOKEN` from the runtime environment after the first administrator is created.
+- Sign in through `POST /api/auth/login`; the returned access token expires after 15 minutes.
+
+## Admin setup
+- `POST /api/admin/users`: provision users and roles.
+- `PATCH /api/admin/users/:id/discount-policy`: set reception user's maximum discount amount (minor currency units) and rate (basis points).
+- `POST /api/admin/clinics`, `/api/admin/providers`, `/api/admin/services`: create the master data used by reception.
+- `POST /api/admin/receipt-books`: assign controlled receipt books to cashiers.
+
+## Patient registry
+- `POST /api/patients`: create a patient record (system admin or reception).
+- `GET /api/patients?q=...`: search MRN, name, or phone (authorized roles only).
+
+## Reception and cashier
+- `POST /api/reception/visits`: reception assigns patient, clinic, named provider, service, queue number, and applies discount within the user's configured limits. Visit and invoice are created atomically in `awaiting_payment` / `pending`.
+- `GET /api/reception/pending-payment`: cashier/reception worklist.
+- `POST /api/cashier/payments`: cashier collects the exact final amount. The transaction records internal receipt book and paper sequence, creates an electronic receipt number, posts payment, and activates the visit queue atomically. The response intentionally excludes internal book and paper sequence fields.
+
+## Refunds
+- `POST /api/refunds/requests`: reception creates a refund request; original payment and invoice are not deleted or modified.
+- `POST /api/refunds/:id/approve`: finance approval is required; if the visit has entered consultation or is completed, both finance and medical director approval are required.
+- `POST /api/refunds/execute`: cashier pays only an approved refund and records the internal payout book sequence. The patient-facing response excludes internal book details.
+
+## Important limitations
+These APIs are an implementation foundation, not a production release. They still need automated integration tests against a disposable Turso database, concurrency tests, account recovery/MFA, stronger audit coverage, document storage, operational monitoring, backup/restore validation, legal/privacy review, and clinical acceptance. Do not enter real patient data.
