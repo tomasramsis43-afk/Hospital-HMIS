@@ -2,6 +2,7 @@
 
 ## Implemented in the repository
 - GitHub project foundation and bilingual responsive dashboard shell (Arabic RTL / English LTR).
+- Connected frontend staff login, patient registry, reception visit preparation, cashier collection and patient receipt printing, emergency registration/triage, and refund workbench.
 - Turso/libSQL backend connection adapter; credentials are read from server environment only.
 - Ordered SQL migrations for patient registry, clinics/providers/services, visits, invoices, users/roles, receipt books, payments, refunds, audit events, and daily queue counters.
 - Health/readiness endpoints and an explicit migration command.
@@ -16,13 +17,13 @@
 
 ## Not yet implemented or verified
 - Connected frontend screens still missing for admin configuration, clinics, lab, radiology, pharmacy, records, and reports.
-- Automated unit/integration tests, dependency lockfiles, successful CI run, and a successful local build/typecheck.
+- A focused unit test suite for discount policy is present; integration tests, dependency lockfiles, a successful CI run, and a successful local build/typecheck remain outstanding.
 - Actual Turso connection and migration execution; a newly rotated token must be configured as a secret first.
 - Render service configuration/deployment and runtime secrets.
 - MFA, password reset/recovery, session revocation, granular permission matrix, and stronger authentication monitoring.
 - Duplicate patient matching/merge workflow and configurable MRN format.
 - Supervisor discount approval workflow for discounts above an employee's cap.
-- Receipt reprint/audit UI, cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
+- Receipt reprint UI (backend reprint API and audit are present), cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queue and cashier payout screen are connected; printed payout receipt UI remains.
 - Emergency registration by MRN or temporary identity, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
 - Clinical paper-record scanning and provenance, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
