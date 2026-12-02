@@ -40,7 +40,7 @@ export async function registerMedicalRecordsRoutes(app:FastifyInstance):Promise<
       (SELECT COUNT(*) FROM medical_document_amendments a WHERE a.medical_document_id=d.id) AS amendment_count
       FROM medical_documents d JOIN providers pr ON pr.id=d.author_provider_id JOIN users u ON u.id=d.entered_by
       WHERE d.patient_id=? ORDER BY d.source_document_date DESC,d.created_at DESC LIMIT 200`,args:[request.params.patientId]});
-    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"medical_record.list_viewed","patient_medical_record",request.params.patientId,JSON.stringify({count:result.rows.length})]});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub!,"medical_record.list_viewed","patient_medical_record",request.params.patientId,JSON.stringify({count:result.rows.length})]});
     return {items:result.rows};
   });
 
@@ -52,8 +52,8 @@ export async function registerMedicalRecordsRoutes(app:FastifyInstance):Promise<
     const doc=await database.execute({sql:"SELECT id FROM medical_documents WHERE id=?",args:[request.params.id]});
     if(!doc.rows.length)return reply.code(404).send({error:"medical_document_not_found"});
     await database.batch([
-      {sql:"INSERT INTO medical_document_reviews(id,medical_document_id,reviewer_user_id,decision,note) VALUES(?,?,?,?,?)",args:[randomUUID(),request.params.id,actor.sub,decision!,note?.trim()??null]},
-      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"medical_document.reviewed","medical_document",request.params.id,JSON.stringify({decision})]}
+      {sql:"INSERT INTO medical_document_reviews(id,medical_document_id,reviewer_user_id,decision,note) VALUES(?,?,?,?,?)",args:[randomUUID(),request.params.id,actor.sub!,decision!,note?.trim()??null]},
+      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub!,"medical_document.reviewed","medical_document",request.params.id,JSON.stringify({decision})]}
     ],"write");
     return {status:"review_recorded"};
   });
@@ -69,8 +69,8 @@ export async function registerMedicalRecordsRoutes(app:FastifyInstance):Promise<
     if(!doc.rows.length)return reply.code(404).send({error:"medical_document_not_found"});
     const id=randomUUID();
     await database.batch([
-      {sql:"INSERT INTO medical_document_amendments(id,medical_document_id,amended_by,reason,amendment_json) VALUES(?,?,?,?,?)",args:[id,request.params.id,actor.sub,reason.trim(),payload]},
-      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"medical_document.amended","medical_document",request.params.id,JSON.stringify({amendmentId:id,reason:reason.trim()})]}
+      {sql:"INSERT INTO medical_document_amendments(id,medical_document_id,amended_by,reason,amendment_json) VALUES(?,?,?,?,?)",args:[id,request.params.id,actor.sub!,reason.trim(),payload]},
+      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub!,"medical_document.amended","medical_document",request.params.id,JSON.stringify({amendmentId:id,reason:reason.trim()})]}
     ],"write");
     return reply.code(201).send({id,status:"amendment_appended"});
   });
@@ -84,7 +84,7 @@ export async function registerMedicalRecordsRoutes(app:FastifyInstance):Promise<
     if(!result.rows.length)return reply.code(404).send({error:"medical_document_not_found"});
     const reviews=await database.execute({sql:"SELECT decision,note,reviewed_at FROM medical_document_reviews WHERE medical_document_id=? ORDER BY reviewed_at",args:[request.params.id]});
     const amendments=await database.execute({sql:"SELECT amended_by,reason,amendment_json,created_at FROM medical_document_amendments WHERE medical_document_id=? ORDER BY created_at",args:[request.params.id]});
-    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"medical_document.viewed","medical_document",request.params.id,JSON.stringify({})]});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub!,"medical_document.viewed","medical_document",request.params.id,JSON.stringify({})]});
     return {document:{...result.rows[0],structuredContent:JSON.parse(String(result.rows[0].structured_content_json))},reviews:reviews.rows,amendments:amendments.rows};
   });
 }
