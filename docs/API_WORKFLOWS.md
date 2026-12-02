@@ -31,3 +31,11 @@ All endpoints except health probes require a short-lived JWT, unless explicitly 
 
 ## Important limitations
 These APIs are an implementation foundation, not a production release. They still need automated integration tests against a disposable Turso database, concurrency tests, account recovery/MFA, stronger audit coverage, document storage, operational monitoring, backup/restore validation, legal/privacy review, and clinical acceptance. Do not enter real patient data.
+
+## Emergency department
+- Configure hospital-approved triage categories through `POST /api/admin/triage-categories`. No triage scale is assumed by the software.
+- `POST /api/emergency/encounters`: register a known patient or an unidentified patient using a temporary name. No invoice or payment is required.
+- `POST /api/emergency/encounters/:id/triage`: authorized emergency staff records the configured triage category, presenting symptoms, and vital-sign payload.
+- `GET /api/emergency/queue`: view open emergency encounters.
+- `PATCH /api/emergency/encounters/:id/status`: move an encounter into care, admission, discharge, or transfer using permitted transitions.
+- Emergency registration and care are not linked to cashier status; treatment must never wait for payment.
