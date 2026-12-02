@@ -17,7 +17,7 @@
 - GitHub Actions CI workflow definition and API workflow/security documentation.
 
 ## Not yet implemented or verified
-- Connected frontend screens still missing for admin configuration, clinics, pharmacy, and reports. Lab, radiology, and paper-first medical records screens are now connected.
+- Connected frontend screens still missing for admin configuration, clinics, pharmacy, and reports. Lab, radiology, paper-first medical records, and bilingual printable clinical forms are now connected.
 - A focused unit test suite for discount policy is present. Earlier CI runs passed backend typecheck/tests/audit and frontend build before the latest medical-records UI edits; the newest commits still need a fresh CI run. Integration tests and dependency lockfiles remain outstanding.
 - Actual Turso connection and migration execution; a newly rotated token must be configured as a secret first.
 - Render service configuration/deployment and runtime secrets.
