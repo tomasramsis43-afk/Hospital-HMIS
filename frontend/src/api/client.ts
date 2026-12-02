@@ -12,3 +12,10 @@ export async function api<T>(path:string,options:RequestInit={},token?:string):P
 export async function signIn(username:string,password:string):Promise<{accessToken:string;user:SessionUser}>{
   return api("/api/auth/login",{method:"POST",body:JSON.stringify({username,password})});
 }
+
+export function formatMinor(amountMinor:number,currencyCode:string,locale:"ar"|"en"):string{
+  try{
+    const digits=new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode}).resolvedOptions().maximumFractionDigits;
+    return new Intl.NumberFormat(locale,{style:"currency",currency:currencyCode,minimumFractionDigits:digits,maximumFractionDigits:digits}).format(amountMinor/10**digits);
+  }catch{return `${amountMinor} ${currencyCode}`;}
+}
