@@ -7,7 +7,7 @@ const scrypt = promisify(scryptCallback);
 type Role = "system_admin" | "reception" | "cashier" | "medical_records" | "lab" | "radiology" | "pharmacy" | "finance" | "auditor";
 const allowedRoles: Role[] = ["system_admin","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"];
 
-async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
   const derived = await scrypt(password, salt, 64) as Buffer;
   return `scrypt:${salt}:${derived.toString("hex")}`;
