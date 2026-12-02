@@ -10,7 +10,7 @@ This repository is an early engineering foundation, **not a clinically validated
 
 - `backend/`: Node.js + TypeScript + Fastify API.
 - Database: Turso Cloud (libSQL), accessed only from the backend using `@libsql/client`.
-- `frontend/`: React + TypeScript web client (implementation in progress).
+- `frontend/`: React + TypeScript + Vite bilingual dashboard shell (Arabic RTL / English LTR).
 - `docs/`: requirements, architecture decisions, workflows, and setup notes.
 
 Turso/libSQL is SQLite-compatible, not PostgreSQL. PostgreSQL drivers, SQL dialect assumptions, and PostgreSQL migrations must not be used for this database.
