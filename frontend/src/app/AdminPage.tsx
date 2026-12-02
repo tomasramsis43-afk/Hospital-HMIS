@@ -7,6 +7,7 @@ type UserRow={id:string;username:string;display_name:string;role:string;is_activ
 type Clinic={id:string;code:string;name_ar:string;name_en:string};
 type Provider={id:string;staff_code:string;display_name:string;specialty_clinic_id:string};
 type Service={id:string;code:string;name_ar:string;name_en:string;price_minor:number;currency_code:string};
+type ReceiptBook={id:string;book_code:string;sequence_from:number;sequence_to:number;last_used_sequence:number|null;assigned_to:string;status:string;assigned_username:string;assigned_name:string;used_count:number;remaining_count:number};
 const roles=["system_admin","emergency","medical_director","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"];
 export default function AdminPage({token,language}:{token:string;language:"ar"|"en"}){
   const ar=language==="ar";
@@ -14,6 +15,8 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
   const [clinics,setClinics]=useState<Clinic[]>([]);
   const [providers,setProviders]=useState<Provider[]>([]);
   const [services,setServices]=useState<Service[]>([]);
+  const [books,setBooks]=useState<ReceiptBook[]>([]);
+  const [bookCode,setBookCode]=useState("");const [sequenceFrom,setSequenceFrom]=useState("1");const [sequenceTo,setSequenceTo]=useState("100");const [assignedCashier,setAssignedCashier]=useState("");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
@@ -24,13 +27,13 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
   async function load(){
     setBusy(true);setError("");
     try{
-      const [u,c,p,s]=await Promise.all([
+      const [u,c,p,s,b]=await Promise.all([
         api<{items:UserRow[]}>("/api/admin/users",{},token),
         api<{items:Clinic[]}>("/api/catalog/clinics",{},token),
         api<{items:Provider[]}>("/api/catalog/providers",{},token),
         api<{items:Service[]}>("/api/catalog/services",{},token)
       ]);
-      setUsers(u.items);setClinics(c.items);setProviders(p.items);setServices(s.items);
+      setUsers(u.items);setClinics(c.items);setProviders(p.items);setServices(s.items);setBooks(b.items);\n      if(!assignedCashier&&u.items.some(x=>x.role==="cashier"&&Number(x.is_active)===1))setAssignedCashier(u.items.find(x=>x.role==="cashier"&&Number(x.is_active)===1)!.id);
       if(!providerClinic&&c.items.length)setProviderClinic(c.items[0].id);
     }catch(e){setError(ar?"تعذر تحميل بيانات الإدارة. تحقق من صلاحيات المدير واتصال الخادم.":"Could not load administration data. Check administrator access and API connectivity.");}
     finally{setBusy(false);}
@@ -72,6 +75,18 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
         <h2>{ar?"إضافة خدمة وسعر":"Add service and price"}</h2><label>{ar?"كود الخدمة":"Service code"}<input value={serviceCode} onChange={e=>setServiceCode(e.target.value)} required/></label><label>{ar?"الاسم بالعربية":"Arabic name"}<input value={serviceAr} onChange={e=>setServiceAr(e.target.value)} required/></label><label>{ar?"الاسم بالإنجليزية":"English name"}<input value={serviceEn} onChange={e=>setServiceEn(e.target.value)} required/></label><div className="form-grid"><label>{ar?"السعر بالوحدة الصغرى (هللة)":"Price in minor units (halalas)"}<input type="number" min="0" step="1" value={price} onChange={e=>setPrice(e.target.value)} required/></label><label>{ar?"العملة":"Currency"}<select value={currency} onChange={e=>setCurrency(e.target.value)}><option value="SAR">SAR</option><option value="EGP">EGP</option><option value="USD">USD</option></select></label><label>{ar?"ساري من":"Effective from"}<input type="date" value={effective} onChange={e=>setEffective(e.target.value)} required/></label></div><button className="primary-action" type="submit"><Plus size={15}/>{ar?"حفظ الخدمة":"Save service"}</button>
       </form>
     </div>
+    <div className="section-heading"><h2>{ar?"إدارة دفاتر الإيصالات الورقية":"Paper receipt book management"}</h2><span>{books.length} {ar?"دفتر":"books"}</span></div>
+    <form className="patient-form" onSubmit={e=>void submit(e,()=>api("/api/admin/receipt-books",{method:"POST",body:JSON.stringify({bookCode,sequenceFrom:Number(sequenceFrom),sequenceTo:Number(sequenceTo),assignedTo:assignedCashier})},token),ar?"تم تسجيل الدفتر وتسليمه لأمين الخزنة":"Receipt book registered and assigned")}>
+      <h2>{ar?"تسجيل دفتر جديد وتسليمه":"Register and assign a new book"}</h2>
+      <div className="form-grid">
+        <label>{ar?"رقم / كود الدفتر":"Book code"}<input value={bookCode} onChange={e=>setBookCode(e.target.value)} required maxLength={80}/></label>
+        <label>{ar?"أول رقم تسلسلي":"First sequence"}<input type="number" min="1" step="1" value={sequenceFrom} onChange={e=>setSequenceFrom(e.target.value)} required/></label>
+        <label>{ar?"آخر رقم تسلسلي":"Last sequence"}<input type="number" min={sequenceFrom} step="1" value={sequenceTo} onChange={e=>setSequenceTo(e.target.value)} required/></label>
+        <label>{ar?"أمين الخزنة المستلم":"Assigned cashier"}<select value={assignedCashier} onChange={e=>setAssignedCashier(e.target.value)} required><option value="">{ar?"اختر أمين الخزنة":"Select cashier"}</option>{users.filter(u=>u.role==="cashier"&&Number(u.is_active)===1).map(u=><option key={u.id} value={u.id}>{u.display_name} ({u.username})</option>)}</select></label>
+      </div>
+      <button className="primary-action" type="submit" disabled={!assignedCashier||Number(sequenceTo)<Number(sequenceFrom)}><Plus size={15}/>{ar?"تسجيل وتسليم الدفتر":"Register and assign book"}</button>
+    </form>
+    <div className="patients-table-wrap"><table className="patients-table"><thead><tr><th>{ar?"الدفتر":"Book"}</th><th>{ar?"النطاق":"Sequence range"}</th><th>{ar?"المستخدم / المتبقي":"Used / remaining"}</th><th>{ar?"أمين الخزنة":"Cashier"}</th><th>{ar?"الحالة":"Status"}</th><th>{ar?"إجراء":"Action"}</th></tr></thead><tbody>{books.map(b=><tr key={b.id}><td><b>{b.book_code}</b></td><td>{b.sequence_from} – {b.sequence_to}</td><td>{b.used_count} / {b.remaining_count}</td><td>{b.assigned_name} ({b.assigned_username})</td><td>{b.status}</td><td>{b.status==="active"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"closed"})},token),ar?"تم إغلاق الدفتر":"Book closed")}>{ar?"إغلاق الدفتر":"Close book"}</button>:b.status==="closed"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"under_review"})},token),ar?"تم تحويل الدفتر للمراجعة":"Send for review")}>{ar?"مراجعة":"Review"}</button>:b.status==="under_review"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"returned"})},token),ar?"تم تسجيل إرجاع الدفتر":"Mark as returned")}>{ar?"تسجيل الإرجاع":"Mark returned"}</button>:<span>—</span>}</td></tr>)}{!books.length&&<tr><td colSpan={6} className="empty-table">{ar?"لا توجد دفاتر مسجلة":"No receipt books registered"}</td></tr>}</tbody></table></div>
     <div className="section-heading"><h2>{ar?"البيانات المسجلة":"Configured records"}</h2></div>
     <div className="bottom-grid"><article className="panel"><div className="panel-title"><h2>{ar?"العيادات":"Clinics"}</h2><b>{clinics.length}</b></div>{clinics.map(c=><div className="pharmacy-item" key={c.id}><b>{ar?c.name_ar:c.name_en}</b><small>{c.code}</small></div>)}</article><article className="panel"><div className="panel-title"><h2>{ar?"الأطباء":"Providers"}</h2><b>{providers.length}</b></div>{providers.map(p=><div className="pharmacy-item" key={p.id}><b>{p.display_name}</b><small>{p.staff_code}</small></div>)}</article><article className="panel"><div className="panel-title"><h2>{ar?"الخدمات":"Services"}</h2><b>{services.length}</b></div>{services.map(s=><div className="pharmacy-item" key={s.id}><b>{ar?s.name_ar:s.name_en}</b><small>{s.code} · {s.price_minor} {s.currency_code}</small></div>)}</article></div>
     <p className="privacy-hint">{ar?"كل عمليات إنشاء وتعطيل المستخدمين تُسجل في سجل التدقيق. لا تشارك كلمات المرور ولا تستخدم بيانات مرضى حقيقية في بيئة التطوير.":"User creation and activation changes are audited. Never share passwords or use real patient data in development."}</p>
