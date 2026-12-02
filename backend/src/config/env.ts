@@ -12,4 +12,5 @@ export const env = {
   port: Number(process.env.PORT ?? 8080),
   tursoUrl: required("TURSO_DATABASE_URL"),
   tursoAuthToken: required("TURSO_AUTH_TOKEN"),
+  jwtSecret: required("JWT_SECRET"),
 };
