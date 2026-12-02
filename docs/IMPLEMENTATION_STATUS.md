@@ -15,7 +15,7 @@
 - GitHub Actions CI workflow definition and API workflow/security documentation.
 
 ## Not yet implemented or verified
-- Frontend login and connected operational screens; current frontend is a dashboard shell, not yet wired to these APIs.
+- Connected frontend screens still missing for admin configuration, refund work queues, clinics, lab, radiology, pharmacy, records, and reports.
 - Automated unit/integration tests, dependency lockfiles, successful CI run, and a successful local build/typecheck.
 - Actual Turso connection and migration execution; a newly rotated token must be configured as a secret first.
 - Render service configuration/deployment and runtime secrets.
@@ -24,7 +24,7 @@
 - Supervisor discount approval workflow for discounts above an employee's cap.
 - Receipt reprint/audit UI, cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queues and printed payout receipt UI.
-- Emergency registration, configurable triage assessments, queue and status APIs are implemented; emergency UI and clinical workflow validation remain.
+- Emergency registration, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
 - Clinical paper-record scanning and provenance, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
 - Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
