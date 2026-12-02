@@ -30,6 +30,7 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
       return reply.code(404).send({error:"patient_clinic_provider_or_service_not_found"});
     }
     const price = Number(service.rows[0].price_minor);
+    if(price<=0 || discount>=price) return reply.code(400).send({error:"zero_value_invoice_requires_authorized_compensation_workflow"});
     const policy=evaluateDiscountPolicy(price,discount,Number(user.rows[0].discount_limit_minor),Number(user.rows[0].discount_limit_bps));
     if (!policy.allowed) return reply.code(403).send({error:"discount_exceeds_user_limit",maximumDiscountMinor:policy.maximumDiscountMinor,requires_supervisor_approval:true});
 
