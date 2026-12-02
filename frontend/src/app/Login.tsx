@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { FormEvent } from "react";
 import { HeartPulse, LockKeyhole } from "lucide-react";
 import { signIn, type SessionUser } from "../api/client";
 
@@ -8,7 +9,7 @@ export default function Login({onSuccess,language}:{onSuccess:(token:string,user
   const [password,setPassword]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  async function submit(event:React.FormEvent){
+  async function submit(event:FormEvent){
     event.preventDefault();setBusy(true);setError("");
     try{const result=await signIn(username,password);onSuccess(result.accessToken,result.user);}
     catch(e){setError(ar?"تعذر تسجيل الدخول. راجع اسم المستخدم وكلمة المرور.":"Unable to sign in. Check your username and password.");}
