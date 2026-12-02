@@ -62,11 +62,14 @@ export async function registerDiagnosticRoutes(app:FastifyInstance):Promise<void
   const modality=String(found.rows[0]?.modality) as "lab"|"radiology";if(!["system_admin",modality].includes(actor.role??""))return reply.code(403).send({error:"department_access_required"});
   if(found.rows[0]?.status!=="in_progress")return reply.code(409).send({error:"order_must_be_in_progress"});
   const id=randomUUID();
-  await database.batch([
-   {sql:"INSERT INTO diagnostic_results(id,diagnostic_order_id,result_json,report_object_key,entered_by) VALUES(?,?,?,?,?)",args:[id,request.params.id,JSON.stringify(result),reportObjectKey??null,actor.sub]},
-   {sql:"UPDATE diagnostic_orders SET status='completed' WHERE id=?",args:[request.params.id]},
-   {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"diagnostic_result.entered","diagnostic_order",request.params.id,JSON.stringify({resultId:id,hasReport:!!reportObjectKey})]}
-  ],"write");return reply.code(201).send({id,status:"completed"});
+  try{
+   await database.batch([
+    {sql:"INSERT INTO diagnostic_results(id,diagnostic_order_id,result_json,report_object_key,entered_by) VALUES(?,?,?,?,?)",args:[id,request.params.id,JSON.stringify(result),reportObjectKey??null,actor.sub]},
+    {sql:"UPDATE diagnostic_orders SET status='completed' WHERE id=? AND status='in_progress'",args:[request.params.id]},
+    {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"diagnostic_result.entered","diagnostic_order",request.params.id,JSON.stringify({resultId:id,hasReport:!!reportObjectKey})]}
+   ],"write");
+  }catch{return reply.code(409).send({error:"result_already_recorded_or_order_changed"});}
+  return reply.code(201).send({id,status:"completed"});
  });
  app.get<{Params:{id:string}}>("/api/diagnostics/orders/:id/results",{preHandler:requireAuth},async(request,reply)=>{
   const actor=request.user as {sub?:string;role?:string};if(!actor.sub||!["system_admin","medical_records","medical_director","auditor","lab","radiology"].includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
