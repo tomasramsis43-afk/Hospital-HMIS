@@ -23,6 +23,7 @@ All endpoints except health probes require a short-lived JWT, unless explicitly 
 - `POST /api/reception/visits`: reception assigns patient, clinic, named provider, service, queue number, and applies discount within the user's configured limits. Visit and invoice are created atomically in `awaiting_payment` / `pending`.
 - `GET /api/reception/pending-payment`: cashier/reception worklist.
 - `POST /api/cashier/payments`: cashier collects the exact final amount. The transaction records internal receipt book and paper sequence, creates an electronic receipt number, posts payment, and activates the visit queue atomically. The response intentionally excludes internal book and paper sequence fields.
+- `GET /api/cashier/receipts/:receiptNumber`: reprint an existing patient receipt; it does not create another payment or queue entry, and the reprint is audited.
 
 ## Refunds
 - `POST /api/refunds/requests`: reception creates a refund request; original payment and invoice are not deleted or modified.
