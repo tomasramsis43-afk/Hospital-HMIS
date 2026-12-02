@@ -54,6 +54,7 @@ export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>
     const result=await database.execute(`SELECT e.id,e.encounter_number,e.patient_id,e.temporary_patient_name,e.status,e.presenting_complaint,e.registered_at,t.code AS triage_code,t.name_ar AS triage_name
       FROM emergency_encounters e LEFT JOIN triage_categories t ON t.id=e.triage_category_id
       WHERE e.status NOT IN ('discharged','transferred') ORDER BY e.registered_at ASC LIMIT 200`);
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"emergency_queue.viewed","emergency_queue",actor.sub,JSON.stringify({count:result.rows.length})]});
     return {items:result.rows};
   });
 
