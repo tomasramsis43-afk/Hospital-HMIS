@@ -93,4 +93,28 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       return reply.code(201).send({status:"paid",refundNumber,amountMinor:amount,method,refundedAt:new Date().toISOString()});
     }catch(error){await tx.rollback();app.log.error({err:error},"Refund execution failed");return reply.code(409).send({error:"refund_execution_failed"});}
   });
+
+  app.get("/api/refunds/eligible",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","reception","finance"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute(`SELECT i.id AS invoice_id,i.invoice_number,p.id AS payment_id,p.payment_number,p.amount_minor,p.currency_code,
+      (SELECT COALESCE(SUM(rp.amount_minor),0) FROM refund_payments rp JOIN refund_requests rr ON rr.id=rp.refund_request_id WHERE rr.original_payment_id=p.id) AS refunded_minor,
+      v.status AS visit_status,paypatient.full_name AS patient_name,paypatient.mrn
+      FROM invoices i JOIN payments p ON p.invoice_id=i.id JOIN visits v ON v.id=i.visit_id JOIN patients paypatient ON paypatient.id=v.patient_id
+      WHERE i.status IN ('paid','partially_refunded') ORDER BY p.collected_at DESC LIMIT 100`);
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund_eligible_list.viewed","refund_worklist",actor.sub,JSON.stringify({count:result.rows.length})]});
+    return {items:result.rows.filter(row=>Number(row.refunded_minor)<Number(row.amount_minor)).map(row=>({...row,remaining_refundable_minor:Number(row.amount_minor)-Number(row.refunded_minor)}))};
+  });
+
+  app.get("/api/refunds/queue",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","finance","medical_director","cashier","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute(`SELECT rr.id,rr.invoice_id,rr.original_payment_id,rr.requested_amount_minor,rr.approved_amount_minor,rr.reason,rr.status,rr.created_at,
+      p.full_name AS patient_name,p.mrn,i.invoice_number,
+      (SELECT group_concat(approval_role,',') FROM refund_approvals ra WHERE ra.refund_request_id=rr.id AND ra.decision='approved') AS approved_roles
+      FROM refund_requests rr JOIN invoices i ON i.id=rr.invoice_id JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id
+      WHERE rr.status IN ('requested','pending_review','approved') ORDER BY rr.created_at ASC LIMIT 150`);
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund_queue.viewed","refund_worklist",actor.sub,JSON.stringify({count:result.rows.length})]});
+    return {items:result.rows};
+  });
 }
