@@ -14,6 +14,17 @@ export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>
     const result=await database.execute("SELECT id,code,name_ar,name_en FROM inpatient_wards WHERE is_active=1 ORDER BY code LIMIT 200");
     return {items:result.rows};
   });
+  app.get("/api/inpatient/admissions",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=actorOf(request);if(!actor.sub||!operationalRoles.includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute(`SELECT a.id,a.admission_number,a.admission_reason,a.admitted_at,p.mrn,p.full_name,
+      ba.bed_id,b.bed_number,r.room_number,w.code AS ward_code,w.name_ar AS ward_name_ar,w.name_en AS ward_name_en
+      FROM inpatient_admissions a JOIN patients p ON p.id=a.patient_id
+      LEFT JOIN inpatient_bed_assignments ba ON ba.admission_id=a.id AND ba.released_at IS NULL
+      LEFT JOIN inpatient_beds b ON b.id=ba.bed_id LEFT JOIN inpatient_rooms r ON r.id=b.room_id
+      LEFT JOIN inpatient_wards w ON w.id=r.ward_id
+      WHERE a.status='admitted' ORDER BY a.admitted_at LIMIT 300`);
+    return {items:result.rows};
+  });
   app.get("/api/inpatient/beds",{preHandler:requireAuth},async(request,reply)=>{
     const actor=actorOf(request);
     if(!actor.sub||!operationalRoles.includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
