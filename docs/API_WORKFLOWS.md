@@ -43,3 +43,10 @@ These APIs are an implementation foundation, not a production release. They stil
 
 ## Connected frontend modules
 The web client currently includes staff login, patient registry, reception visit preparation, cashier collection with patient receipt printing, and emergency registration/triage. Access tokens are held in application memory and are not persisted to browser local storage. The UI is still missing admin setup and must be tested against a real disposable test database before operational use.
+
+## Paper-first medical records
+- Clinicians and nurses do not sign in to the software. Authorized medical-records staff transcribe the signed paper document and preserve the original author, source date, entry operator, and private scan object key.
+- `POST /api/medical-records/documents`: enter the transcription and source metadata. The scan key must refer to a private object-storage integration; this repository does not yet implement file upload or object storage.
+- `GET /api/medical-records/patients/:patientId` and `GET /api/medical-records/documents/:id`: authorized records staff, medical director, and auditors can inspect the record; reads are audited.
+- `POST /api/medical-records/documents/:id/reviews`: medical director records whether the transcription was verified or needs correction. This is a transcription review, not a medical decision made on behalf of the clinician.
+- `POST /api/medical-records/documents/:id/amendments`: append a reasoned amendment; the original source record cannot be updated or deleted.
