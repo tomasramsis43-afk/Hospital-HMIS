@@ -38,7 +38,7 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
     const visitNumber=`V-${Date.now()}-${randomInt(1000,9999)}`;
     let queueNumber="";
     for(let i=0;i<8;i++){
-      const candidate=String(randomInt(100,1000));
+      const candidate=String(randomInt(100000,1000000));
       const exists=await database.execute({sql:"SELECT 1 FROM visits WHERE queue_number=?",args:[candidate]});
       if(!exists.rows.length){queueNumber=candidate;break;}
     }
