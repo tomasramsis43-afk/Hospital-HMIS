@@ -11,14 +11,45 @@ async function requireAdmin(request:FastifyRequest,reply:FastifyReply):Promise<v
 const roles=["system_admin","emergency","medical_director","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"] as const;
 
 export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
+  app.get("/api/admin/users",{preHandler:requireAdmin},async(request,reply)=>{
+    const result=await database.execute("SELECT id,username,display_name,role,is_active,failed_login_count,locked_until,created_at,discount_limit_minor,discount_limit_bps FROM users ORDER BY created_at DESC LIMIT 500");
+    return {items:result.rows};
+  });
+
+  app.patch<{Params:{id:string};Body:{isActive?:boolean}}>("/api/admin/users/:id/status",{preHandler:requireAdmin},async(request,reply)=>{
+    const actor=request.user as {sub?:string};
+    const targetId=request.params.id;
+    const isActive=request.body?.isActive;
+    if(typeof isActive!=="boolean") return reply.code(400).send({error:"is_active_boolean_required"});
+    if(targetId===actor.sub && !isActive) return reply.code(409).send({error:"cannot_deactivate_current_account"});
+    const tx=await database.transaction("write");
+    try{
+      const target=await tx.execute({sql:"SELECT id,role,is_active FROM users WHERE id=?",args:[targetId]});
+      if(!target.rows.length){await tx.rollback();return reply.code(404).send({error:"user_not_found"});}
+      if(Number(target.rows[0].is_active)===(isActive?1:0)){await tx.rollback();return {status:"unchanged"};}
+      if(!isActive && target.rows[0].role==="system_admin"){
+        const admins=await tx.execute("SELECT COUNT(*) AS total FROM users WHERE role='system_admin' AND is_active=1");
+        if(Number(admins.rows[0]?.total??0)<=1){await tx.rollback();return reply.code(409).send({error:"cannot_deactivate_last_active_admin"});}
+      }
+      await tx.execute({sql:"UPDATE users SET is_active=? WHERE id=?",args:[isActive?1:0,targetId]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub!,isActive?"admin.user_activated":"admin.user_deactivated","user",targetId,JSON.stringify({})]});
+      await tx.commit();
+      return {status:"updated",isActive};
+    }catch(error){await tx.rollback();app.log.error({err:error},"User status update failed");return reply.code(409).send({error:"user_status_update_failed"});}
+  });
+
   app.post<{Body:{username?:string;password?:string;displayName?:string;role?:typeof roles[number]}}>("/api/admin/users",{preHandler:requireAdmin},async(request,reply)=>{
     const {username,password,displayName,role}=request.body??{};
     if(!username || username.trim().length<4 || !password || password.length<12 || !displayName?.trim() || !roles.includes(role as typeof roles[number])) return reply.code(400).send({error:"invalid_user_data"});
+    if(password.length>256) return reply.code(400).send({error:"password_too_long"});
     const id=randomUUID();
+    const tx=await database.transaction("write");
     try{
-      await database.execute({sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username.trim().toLowerCase(),await hashPassword(password),displayName.trim(),role!]});
+      await tx.execute({sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username.trim().toLowerCase(),await hashPassword(password),displayName.trim(),role!]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),(request.user as {sub:string}).sub,"admin.user_created","user",id,JSON.stringify({role})]});
+      await tx.commit();
       return reply.code(201).send({id,username:username.trim().toLowerCase(),displayName:displayName.trim(),role});
-    }catch{return reply.code(409).send({error:"username_already_exists"});}
+    }catch(error){await tx.rollback();app.log.error({err:error},"User creation failed");return reply.code(409).send({error:"username_already_exists_or_creation_failed"});}
   });
 
   app.patch<{Params:{id:string};Body:{discountLimitMinor?:number;discountLimitBps?:number}}>("/api/admin/users/:id/discount-policy",{preHandler:requireAdmin},async(request,reply)=>{
