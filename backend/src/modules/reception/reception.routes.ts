@@ -36,20 +36,24 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
 
     const visitId=randomUUID(), invoiceId=randomUUID();
     const visitNumber=`V-${Date.now()}-${randomInt(1000,9999)}`;
-    let queueNumber="";
-    for(let i=0;i<8;i++){
-      const candidate=String(randomInt(100000,1000000));
-      const exists=await database.execute({sql:"SELECT 1 FROM visits WHERE queue_number=?",args:[candidate]});
-      if(!exists.rows.length){queueNumber=candidate;break;}
-    }
-    if(!queueNumber) return reply.code(503).send({error:"queue_number_unavailable"});
     const invoiceNumber=`INV-${Date.now()}-${randomInt(100,999)}`;
     const currency=String(service.rows[0].currency_code);
-    await database.batch([
-      {sql:"INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,status,created_by) VALUES(?,?,?,?,?,?,?,?,?)",args:[visitId,visitNumber,patientId,clinicId,providerId,serviceId,queueNumber,"awaiting_payment",actor.sub]},
-      {sql:"INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,discount_reason,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[invoiceId,invoiceNumber,visitId,price,discount,price-discount,currency,discount?reason:null,"pending",actor.sub]},
-      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"visit.created","visit",visitId,JSON.stringify({invoiceId,queueNumber,discountAmountMinor:discount})]}
-    ],"write");
+    const queueDate=new Date().toISOString().slice(0,10);
+    const tx=await database.transaction("write");
+    let queueNumber="";
+    try{
+      const queue=await tx.execute({sql:"INSERT INTO queue_counters(clinic_id,queue_date,last_number) VALUES(?,?,1) ON CONFLICT(clinic_id,queue_date) DO UPDATE SET last_number=last_number+1 RETURNING last_number",args:[clinicId,queueDate]});
+      queueNumber=String(queue.rows[0]?.last_number??"").padStart(3,"0");
+      if(!queueNumber) throw new Error("queue_number_allocation_failed");
+      await tx.execute({sql:"INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,queue_date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[visitId,visitNumber,patientId,clinicId,providerId,serviceId,queueNumber,queueDate,"awaiting_payment",actor.sub]});
+      await tx.execute({sql:"INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,discount_reason,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[invoiceId,invoiceNumber,visitId,price,discount,price-discount,currency,discount?reason:null,"pending",actor.sub]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"visit.created","visit",visitId,JSON.stringify({invoiceId,queueNumber,discountAmountMinor:discount})]});
+      await tx.commit();
+    }catch(error){
+      await tx.rollback();
+      app.log.error({err:error},"Reception visit creation failed");
+      return reply.code(500).send({error:"visit_creation_failed"});
+    }
     return reply.code(201).send({visitId,visitNumber,queueNumber,status:"awaiting_payment",invoice:{id:invoiceId,invoiceNumber,originalAmountMinor:price,discountAmountMinor:discount,finalAmountMinor:price-discount,currencyCode:currency,status:"pending"}});
   });
 
