@@ -14,6 +14,7 @@
 - Cashier full-payment posting with idempotency, internal paper receipt book sequence tracking, and a patient-facing receipt payload that omits internal book details.
 - Refund request, finance approval, additional medical-director approval after consultation has begun, and cashier payout workflow.
 - Security headers, allowlisted CORS, and API rate limiting.
+- Inpatient foundation: ward/room/bed setup, bed occupancy board, admission registration, bed transfers, discharge recording, role checks, and append-only audit events; active bed and active admission uniqueness are enforced by database indexes.
 - GitHub Actions CI workflow definition and API workflow/security documentation.
 
 ## Not yet implemented or verified
@@ -27,7 +28,7 @@
 - Receipt reprint UI (backend reprint API and audit are present), cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queue and cashier payout screen are connected; printed payout receipt UI remains.
 - Emergency registration by MRN or temporary identity, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
-- Actual private document storage/upload integration, pharmacy catalog/stock receiving UI, inpatient, broader inventory, accounting/GL, insurance, operational reports, realtime updates, notifications, backups, restore drills, observability. Lab/radiology workflows currently use structured result entry; report file upload and clinical device integrations are not connected.
+- Actual private document storage/upload integration, pharmacy catalog/stock receiving UI, broader inventory, accounting/GL, insurance, operational reports, realtime updates, notifications, backups, restore drills, observability. Inpatient transfer and discharge APIs are implemented, but dedicated UI controls, clinical discharge authorization policy, and end-to-end workflow tests remain. Lab/radiology workflows currently use structured result entry; report file upload and clinical device integrations are not connected.
 - Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
 ## Release gate
