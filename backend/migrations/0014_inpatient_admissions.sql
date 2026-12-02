@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS inpatient_admissions (
 );
 CREATE INDEX IF NOT EXISTS idx_inpatient_admissions_patient ON inpatient_admissions(patient_id,status);
 CREATE INDEX IF NOT EXISTS idx_inpatient_admissions_status ON inpatient_admissions(status,admitted_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_admission_per_patient ON inpatient_admissions(patient_id) WHERE status='admitted';
 CREATE TABLE IF NOT EXISTS inpatient_bed_assignments (
  id TEXT PRIMARY KEY NOT NULL, admission_id TEXT NOT NULL REFERENCES inpatient_admissions(id),
  bed_id TEXT NOT NULL REFERENCES inpatient_beds(id),
