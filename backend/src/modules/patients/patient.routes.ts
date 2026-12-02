@@ -27,7 +27,7 @@ export async function registerPatientRoutes(app: FastifyInstance): Promise<void>
     if (!mrn) return reply.code(503).send({error:"mrn_generation_unavailable"});
     await database.batch([
       {sql:"INSERT INTO patients(id,mrn,full_name,date_of_birth,sex,phone,created_by) VALUES(?,?,?,?,?,?,?)",args:[id,mrn,fullName,dateOfBirth ?? null,sex ?? "unknown",phone?.trim() ?? null,actor.sub]},
-      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"patient.created","patient",id,JSON.stringify({mrn})]}
+      {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"patient.created","patient",id,JSON.stringify({})]}
     ],"write");
     return reply.code(201).send({id,mrn,fullName,dateOfBirth:dateOfBirth ?? null,sex:sex ?? "unknown",phone:phone?.trim() ?? null,status:"active"});
   });
