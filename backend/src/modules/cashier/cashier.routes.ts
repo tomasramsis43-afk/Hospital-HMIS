@@ -45,4 +45,21 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
       return reply.code(500).send({error:"payment_processing_failed"});
     }
   });
+
+  app.get<{Params:{receiptNumber:string}}>("/api/cashier/receipts/:receiptNumber",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","cashier","auditor"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute({sql:`SELECT pay.payment_number,pay.amount_minor,pay.currency_code,pay.method,pay.collected_at,
+      p.full_name AS patient_name,p.mrn,v.visit_number,v.queue_number,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name,
+      i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor
+      FROM payments pay JOIN invoices i ON i.id=pay.invoice_id JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id
+      JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id
+      WHERE pay.payment_number=?`,args:[request.params.receiptNumber]});
+    if(!result.rows.length) return reply.code(404).send({error:"receipt_not_found"});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"payment.receipt_reprinted","payment_receipt",request.params.receiptNumber,JSON.stringify({})]});
+    const row=result.rows[0];
+    return {status:"paid",receiptNumber:row.payment_number,amountMinor:Number(row.amount_minor),currencyCode:row.currency_code,method:row.method,paidAt:row.collected_at,
+      patient:{name:row.patient_name,mrn:row.mrn},visit:{number:row.visit_number,queueNumber:row.queue_number,clinic:row.clinic_name,provider:row.provider_name,service:row.service_name},
+      invoice:{number:row.invoice_number,originalAmountMinor:Number(row.original_amount_minor),discountAmountMinor:Number(row.discount_amount_minor),finalAmountMinor:Number(row.final_amount_minor)}};
+  });
 }
