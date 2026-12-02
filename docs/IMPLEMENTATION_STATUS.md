@@ -1,23 +1,31 @@
 # Implementation status
 
-## Completed foundation
-- GitHub repository initialized.
-- Turso/libSQL selected as the current database target.
-- Backend API skeleton with server-only database client and readiness endpoint.
-- Initial metadata migration.
-- Bilingual responsive dashboard shell with Arabic RTL and English LTR.
+## Implemented in the repository
+- GitHub project foundation and bilingual responsive dashboard shell (Arabic RTL / English LTR).
+- Turso/libSQL backend connection adapter; credentials are read from server environment only.
+- Ordered SQL migrations for patient registry, clinics/providers/services, visits, invoices, users/roles, receipt books, payments, refunds, audit events, and daily queue counters.
+- Health/readiness endpoints and an explicit migration command.
+- JWT login with scrypt password hashing, short-lived access tokens, failed-login lockout, and one-time first-admin bootstrap.
+- Role-checked administration endpoints for user provisioning, reception discount limits, clinic/provider/service setup, and receipt book assignment.
+- Patient create/search endpoints with MRN generation and audit events.
+- Reception visit/invoice creation with server-calculated prices, per-user discount caps, and atomic daily sequential queue allocation per clinic.
+- Cashier full-payment posting with idempotency, internal paper receipt book sequence tracking, and a patient-facing receipt payload that omits internal book details.
+- Refund request, finance approval, additional medical-director approval after consultation has begun, and cashier payout workflow.
+- Security headers, allowlisted CORS, and API rate limiting.
+- GitHub Actions CI workflow definition and API workflow/security documentation.
 
-## Not implemented yet
-- Authentication, sessions, MFA, role/permission enforcement.
-- Patient registry, duplicate detection, MRN generation.
-- Reception visit workflow and clinic/provider assignment.
-- Pricing, discounts, invoice lifecycle, cashier collection, receipt books.
-- Refund approvals and reversals.
-- Emergency triage and emergency encounter flow.
-- Medical records scanning, provenance, review and amendment controls.
-- Lab, radiology, pharmacy, inpatient, inventory, accounting, reporting.
-- Realtime updates, notifications, backups, restore drills, observability.
-- Automated test suite and CI verification.
+## Not yet implemented or verified
+- Frontend login and connected operational screens; current frontend is a dashboard shell, not yet wired to these APIs.
+- Automated unit/integration tests, dependency lockfiles, successful CI run, and a successful local build/typecheck.
+- Actual Turso connection and migration execution; a newly rotated token must be configured as a secret first.
+- Render service configuration/deployment and runtime secrets.
+- MFA, password reset/recovery, session revocation, granular permission matrix, and stronger authentication monitoring.
+- Duplicate patient matching/merge workflow and configurable MRN format.
+- Supervisor discount approval workflow for discounts above an employee's cap.
+- Receipt reprint/audit UI, cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
+- Refund request/approval work queues and printed payout receipt UI.
+- Emergency registration/triage, clinical paper-record scanning and provenance, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
+- Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
 ## Release gate
-Do not deploy for real clinical or financial use until the above controls, legal/privacy review, concurrency/load tests, backup/restore tests, and clinical workflow validation are complete.
+This is still a development foundation. Do not use real patient information or production financial/clinical operations until all required security, legal/privacy, clinical, operational, and technical release gates have passed.
