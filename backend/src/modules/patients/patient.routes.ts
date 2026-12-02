@@ -39,6 +39,7 @@ export async function registerPatientRoutes(app: FastifyInstance): Promise<void>
     if (q.length > 100) return reply.code(400).send({error:"query_too_long"});
     const limit = Math.min(Math.max(Number(request.query.limit ?? 20) || 20,1),50);
     const result = await database.execute({sql:"SELECT id,mrn,full_name,date_of_birth,sex,phone,status,created_at FROM patients WHERE (? = '' OR mrn LIKE ? OR full_name LIKE ? OR phone LIKE ?) ORDER BY created_at DESC LIMIT ?",args:[q,`%${q}%`,`%${q}%`,`%${q}%`,limit]});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"patient.search","patient_search",actor.sub,JSON.stringify({queryLength:q.length,resultCount:result.rows.length})]});
     return {items:result.rows.map(row=>({id:row.id,mrn:row.mrn,fullName:row.full_name,dateOfBirth:row.date_of_birth,sex:row.sex,phone:row.phone,status:row.status,createdAt:row.created_at})),limit};
   });
 }
