@@ -32,7 +32,7 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
       await tx.execute({sql:"UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?",args:[next,receiptBookId,book.rows[0].last_used_sequence===null?Number(book.rows[0].sequence_from)-1:last]});
       const paymentId=randomUUID();
       const receiptNumber=`RCT-${Date.now()}-${randomInt(1000,9999)}`;
-      await tx.execute({sql:"INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[paymentId,receiptNumber,invoiceId,amountMinor,row.currency_code,method,actor.sub,receiptBookId,next,idempotencyKey]});
+      await tx.execute({sql:"INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[paymentId,receiptNumber,invoiceId,amountMinor,row.currency_code,method!,actor.sub,receiptBookId,next,idempotencyKey]});
       await tx.execute({sql:"UPDATE invoices SET status='paid' WHERE id=? AND status='pending'",args:[invoiceId]});
       await tx.execute({sql:"UPDATE visits SET status='paid_waiting' WHERE id=? AND status='awaiting_payment'",args:[row.visit_id]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"payment.collected","payment",paymentId,JSON.stringify({invoiceId,amountMinor,method,receiptBookId,physicalReceiptSequence:next})]});
