@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
+import { evaluateDiscountPolicy } from "../../shared/discount-policy.js";
 
 type CreateVisitBody = {
   patientId?: string; clinicId?: string; providerId?: string; serviceId?: string;
@@ -29,10 +30,8 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
       return reply.code(404).send({error:"patient_clinic_provider_or_service_not_found"});
     }
     const price = Number(service.rows[0].price_minor);
-    const maxByRate = Math.floor(price * Number(user.rows[0].discount_limit_bps) / 10000);
-    const maxDiscount = Math.min(Number(user.rows[0].discount_limit_minor), maxByRate);
-    if (discount > maxDiscount) return reply.code(403).send({error:"discount_exceeds_user_limit",requires_supervisor_approval:true});
-    if (discount > price) return reply.code(400).send({error:"discount_exceeds_service_price"});
+    const policy=evaluateDiscountPolicy(price,discount,Number(user.rows[0].discount_limit_minor),Number(user.rows[0].discount_limit_bps));
+    if (!policy.allowed) return reply.code(403).send({error:"discount_exceeds_user_limit",maximumDiscountMinor:policy.maximumDiscountMinor,requires_supervisor_approval:true});
 
     const visitId=randomUUID(), invoiceId=randomUUID();
     const visitNumber=`V-${Date.now()}-${randomInt(1000,9999)}`;
