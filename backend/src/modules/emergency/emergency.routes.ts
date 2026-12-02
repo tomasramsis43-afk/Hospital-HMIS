@@ -3,22 +3,24 @@ import {randomInt,randomUUID} from "node:crypto";
 import {database} from "../../infrastructure/database/client.js";
 import {requireAuth} from "../auth/auth.routes.js";
 
-type RegisterBody={patientId?:string;temporaryPatientName?:string;presentingComplaint?:string};
+type RegisterBody={patientId?:string;patientMrn?:string;temporaryPatientName?:string;presentingComplaint?:string};
 type TriageBody={triageCategoryId?:string;presentingSymptoms?:string;vitalSigns?:Record<string,string|number|null>};
 type StatusBody={status?:"in_care"|"admitted"|"discharged"|"transferred"};
 export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>{
   app.post<{Body:RegisterBody}>("/api/emergency/encounters",{preHandler:requireAuth},async(request,reply)=>{
     const actor=request.user as {sub?:string;role?:string};
     if(!actor.sub || !["system_admin","emergency","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
-    const {patientId,temporaryPatientName,presentingComplaint}=request.body??{};
-    if((!patientId && !temporaryPatientName?.trim()) || (temporaryPatientName && temporaryPatientName.length>180) || (presentingComplaint && presentingComplaint.length>2000)) return reply.code(400).send({error:"patient_identity_or_valid_complaint_required"});
-    if(patientId){
-      const p=await database.execute({sql:"SELECT id FROM patients WHERE id=? AND status='active'",args:[patientId]});
+    const {patientId,patientMrn,temporaryPatientName,presentingComplaint}=request.body??{};
+    if((!patientId && !patientMrn && !temporaryPatientName?.trim()) || (temporaryPatientName && temporaryPatientName.length>180) || (presentingComplaint && presentingComplaint.length>2000)) return reply.code(400).send({error:"patient_identity_or_valid_complaint_required"});
+    let resolvedPatientId=patientId??null;
+    if(patientId || patientMrn){
+      const p=await database.execute({sql:"SELECT id FROM patients WHERE (id=? OR mrn=?) AND status='active'",args:[patientId??"",patientMrn??""]});
       if(!p.rows.length) return reply.code(404).send({error:"patient_not_found"});
+      resolvedPatientId=String(p.rows[0].id);
     }
     const id=randomUUID(),number=`ER-${Date.now()}-${randomInt(1000,9999)}`;
     await database.batch([
-      {sql:"INSERT INTO emergency_encounters(id,encounter_number,patient_id,temporary_patient_name,status,presenting_complaint,registered_by) VALUES(?,?,?,?,?,?,?)",args:[id,number,patientId??null,temporaryPatientName?.trim()??null,"registered",presentingComplaint?.trim()??null,actor.sub]},
+      {sql:"INSERT INTO emergency_encounters(id,encounter_number,patient_id,temporary_patient_name,status,presenting_complaint,registered_by) VALUES(?,?,?,?,?,?,?)",args:[id,number,resolvedPatientId,temporaryPatientName?.trim()??null,"registered",presentingComplaint?.trim()??null,actor.sub]},
       {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"emergency.registered","emergency_encounter",id,JSON.stringify({encounterNumber:number,paymentRequired:false})]}
     ],"write");
     return reply.code(201).send({id,encounterNumber:number,status:"registered",paymentRequired:false});
