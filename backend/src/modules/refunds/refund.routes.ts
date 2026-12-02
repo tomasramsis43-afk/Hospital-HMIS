@@ -25,7 +25,7 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       if(amountMinor!>outstanding){await tx.rollback();return reply.code(409).send({error:"refund_exceeds_net_paid_amount",remainingRefundableMinor:outstanding});}
       const requiresClinical= ["in_consultation","completed"].includes(String(source.rows[0].visit_status));
       const id=randomUUID();
-      await tx.execute({sql:"INSERT INTO refund_requests(id,invoice_id,original_payment_id,requested_amount_minor,reason,requested_by,status) VALUES(?,?,?,?,?,?,?)",args:[id,invoiceId,paymentId,amountMinor,reason.trim(),actor.sub,requiresClinical?"pending_review":"requested"]});
+      await tx.execute({sql:"INSERT INTO refund_requests(id,invoice_id,original_payment_id,requested_amount_minor,reason,requested_by,status) VALUES(?,?,?,?,?,?,?)",args:[id,invoiceId,paymentId,amountMinor!,reason.trim(),actor.sub,requiresClinical?"pending_review":"requested"]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.requested","refund_request",id,JSON.stringify({invoiceId,paymentId,amountMinor,requiresClinical})]});
       await tx.commit();
       return reply.code(201).send({id,status:requiresClinical?"pending_review":"requested",amountMinor,requiresClinicalReview:requiresClinical});
@@ -42,7 +42,7 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       const refund=await tx.execute({sql:"SELECT id,status,requested_amount_minor,invoice_id FROM refund_requests WHERE id=?",args:[request.params.id]});
       if(!refund.rows.length){await tx.rollback();return reply.code(404).send({error:"refund_not_found"});}
       if(!["requested","pending_review"].includes(String(refund.rows[0].status))){await tx.rollback();return reply.code(409).send({error:"refund_not_awaiting_approval"});}
-      await tx.execute({sql:"INSERT INTO refund_approvals(id,refund_request_id,approver_user_id,approval_role,decision,note) VALUES(?,?,?,?,?,?)",args:[randomUUID(),request.params.id,actor.sub,actor.role,decision,request.body?.note?.trim()??null]});
+      await tx.execute({sql:"INSERT INTO refund_approvals(id,refund_request_id,approver_user_id,approval_role,decision,note) VALUES(?,?,?,?,?,?)",args:[randomUUID(),request.params.id,actor.sub,actor.role!,decision!,request.body?.note?.trim()??null]});
       if(decision==="rejected"){
         await tx.execute({sql:"UPDATE refund_requests SET status='rejected',approved_by=? WHERE id=?",args:[actor.sub,request.params.id]});
       }else{
@@ -81,7 +81,7 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       if(next>Number(book.rows[0].sequence_to)){await tx.rollback();return reply.code(409).send({error:"payout_book_exhausted"});}
       await tx.execute({sql:"UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?",args:[next,receiptBookId,last]});
       const id=randomUUID(), refundNumber=`RFN-${Date.now()}-${randomInt(1000,9999)}`;
-      await tx.execute({sql:"INSERT INTO refund_payments(id,refund_request_id,amount_minor,method,cashier_user_id,idempotency_key,receipt_book_id,physical_receipt_sequence) VALUES(?,?,?,?,?,?,?,?)",args:[id,refundRequestId,amount,method,actor.sub,idempotencyKey,receiptBookId,next]});
+      await tx.execute({sql:"INSERT INTO refund_payments(id,refund_request_id,amount_minor,method,cashier_user_id,idempotency_key,receipt_book_id,physical_receipt_sequence) VALUES(?,?,?,?,?,?,?,?)",args:[id,refundRequestId,amount,method!,actor.sub,idempotencyKey,receiptBookId,next]});
       await tx.execute({sql:"UPDATE refund_requests SET status='paid' WHERE id=? AND status='approved'",args:[refundRequestId]});
       const totals=await tx.execute({sql:"SELECT p.amount_minor,COALESCE(SUM(rp.amount_minor),0) AS refunded FROM payments p LEFT JOIN refund_payments rp ON rp.refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=p.id) WHERE p.id=? GROUP BY p.id",args:[refund.rows[0].original_payment_id]});
       const invoiceStatus=Number(totals.rows[0].refunded)>=Number(totals.rows[0].amount_minor)?"refunded":"partially_refunded";
