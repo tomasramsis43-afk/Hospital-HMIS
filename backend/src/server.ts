@@ -16,6 +16,7 @@ import { registerMedicalRecordsRoutes } from "./modules/medical-records/medical-
 import { registerDiagnosticRoutes } from "./modules/diagnostics/diagnostic.routes.js";
 import { registerPharmacyRoutes } from "./modules/pharmacy/pharmacy.routes.js";
 import { registerInpatientRoutes } from "./modules/inpatient/inpatient.routes.js";
+import { registerInventoryRoutes } from "./modules/inventory/inventory.routes.js";
 
 const app = Fastify({ logger: true, bodyLimit: 1_048_576, trustProxy: true });
 await app.register(helmet, { contentSecurityPolicy: false });
@@ -34,6 +35,7 @@ await registerMedicalRecordsRoutes(app);
 await registerDiagnosticRoutes(app);
 await registerPharmacyRoutes(app);
 await registerInpatientRoutes(app);
+await registerInventoryRoutes(app);
 
 try {
   await app.listen({ host: env.host, port: env.port });
