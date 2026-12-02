@@ -9,6 +9,7 @@
 - JWT login with scrypt password hashing, short-lived access tokens, failed-login lockout, and one-time first-admin bootstrap.
 - Role-checked administration endpoints for user provisioning, reception discount limits, clinic/provider/service setup, and receipt book assignment.
 - Patient create/search endpoints with MRN generation and audit events.
+- Paper-first medical record entry, original-author/source-date/entry-operator provenance, private scan-key reference, audited reads, transcription review, and append-only amendments. File upload/object storage is not connected yet.
 - Reception visit/invoice creation with server-calculated prices, per-user discount caps, and atomic daily sequential queue allocation per clinic.
 - Cashier full-payment posting with idempotency, internal paper receipt book sequence tracking, and a patient-facing receipt payload that omits internal book details.
 - Refund request, finance approval, additional medical-director approval after consultation has begun, and cashier payout workflow.
@@ -26,7 +27,7 @@
 - Receipt reprint UI (backend reprint API and audit are present), cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queue and cashier payout screen are connected; printed payout receipt UI remains.
 - Emergency registration by MRN or temporary identity, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
-- Clinical paper-record scanning and provenance, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
+- Actual private document storage/upload integration, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
 - Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
 ## Release gate
