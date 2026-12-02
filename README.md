@@ -1,24 +1,45 @@
 # Hospital HMIS
 
-A secure, bilingual hospital information system foundation. This repository starts as a modular monolith with a Spring Boot API, React/TypeScript web client, and PostgreSQL.
+A bilingual hospital information system foundation built as a modular monolith.
 
 ## Current status
-This is an initial engineering foundation, not a clinically validated or production-ready hospital system. Never use real patient data until security, privacy, operational, clinical, and regulatory reviews are complete.
+
+This repository is an early engineering foundation, **not a clinically validated or production-ready hospital system**. Do not use real patient data until security, privacy, operational, clinical, backup/recovery, and regulatory reviews are complete.
 
 ## Architecture
-- `backend/`: Java 21, Spring Boot REST API; modular package boundaries.
-- `frontend/`: React + TypeScript + Vite.
-- `docs/`: requirements, architecture decisions, workflow specifications.
-- `infrastructure/`: local development and deployment configuration.
+
+- `backend/`: Node.js + TypeScript + Fastify API.
+- Database: Turso Cloud (libSQL), accessed only from the backend using `@libsql/client`.
+- `frontend/`: React + TypeScript web client (implementation in progress).
+- `docs/`: requirements, architecture decisions, workflows, and setup notes.
+
+Turso/libSQL is SQLite-compatible, not PostgreSQL. PostgreSQL drivers, SQL dialect assumptions, and PostgreSQL migrations must not be used for this database.
 
 ## Local prerequisites
-- Java 21
-- Node.js LTS (verify the current supported LTS before installation)
-- Docker Desktop / Docker Engine with Compose
 
-## Start local dependencies
-```bash
-docker compose up -d postgres
-```
+- A currently supported Node.js LTS release.
+- npm.
+- A Turso database URL and a newly generated database auth token.
 
-Backend and frontend setup instructions will be completed in their respective directories as implementation progresses.
+## Backend setup
+
+1. Copy `backend/.env.example` to `backend/.env`.
+2. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` locally. Never commit `.env` or paste tokens into source code/chat.
+3. From `backend/`, run `npm install`.
+4. Run `npm run dev`.
+5. Check `GET /health/live` and `GET /health/ready`.
+
+See [Turso setup](docs/TURSO_SETUP.md) and [architecture](docs/ARCHITECTURE.md).
+
+## Safety and security
+
+- The browser must never connect directly to Turso or receive database credentials.
+- Use secrets in the hosting provider for production credentials.
+- A database token was exposed during initial setup; revoke/rotate it before use.
+- No real patient information in development, demos, or automated tests.
+- Financial and clinical workflows require dedicated authorization, audit, idempotency, and independent validation.
+- Emergency care must not be blocked by payment collection.
+
+## Deployment
+
+Render deployment is not yet configured or approved. Review the infrastructure plan and any costs before creating services.
