@@ -48,7 +48,7 @@ export async function registerDiagnosticRoutes(app:FastifyInstance):Promise<void
   const {status,note}=request.body??{};if(!["collected","in_progress","completed","cancelled"].includes(status??""))return reply.code(400).send({error:"invalid_status"});
   const found=await database.execute({sql:"SELECT modality,status FROM diagnostic_orders WHERE id=?",args:[request.params.id]});if(!found.rows.length)return reply.code(404).send({error:"order_not_found"});
   const modality=String(found.rows[0]?.modality) as "lab"|"radiology";if(!rolesFor(modality).includes(actor.role??""))return reply.code(403).send({error:"department_access_required"});
-  const current=String(found.rows[0]?.status);const allowed:Record<string,string[]>={queued:["collected","cancelled"],collected:["in_progress","cancelled"],in_progress:["completed","cancelled"]};
+  const current=String(found.rows[0]?.status);const allowed:Record<string,string[]>={queued:["collected","cancelled"],collected:["in_progress","cancelled"],in_progress:["cancelled"]};
   if(!allowed[current]?.includes(status!))return reply.code(409).send({error:"invalid_order_transition"});
   await database.batch([
    {sql:"UPDATE diagnostic_orders SET status=? WHERE id=?",args:[status!,request.params.id]},
@@ -70,7 +70,7 @@ export async function registerDiagnosticRoutes(app:FastifyInstance):Promise<void
  });
  app.get<{Params:{id:string}}>("/api/diagnostics/orders/:id/results",{preHandler:requireAuth},async(request,reply)=>{
   const actor=request.user as {sub?:string;role?:string};if(!actor.sub||!["system_admin","medical_records","medical_director","auditor","lab","radiology"].includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
-  const result=await database.execute({sql:"SELECT r.id,r.result_json,r.report_object_key,r.created_at,u.display_name AS entered_by FROM diagnostic_results r JOIN users u ON u.id=r.entered_by WHERE r.diagnostic_order_id=? ORDER BY r.created_at",args:[request.params.id]});
+  const order=await database.execute({sql:"SELECT modality FROM diagnostic_orders WHERE id=?",args:[request.params.id]});if(!order.rows.length)return reply.code(404).send({error:"order_not_found"});const modality=String(order.rows[0]?.modality);if(!["system_admin","medical_records","medical_director","auditor",modality].includes(actor.role??""))return reply.code(403).send({error:"department_access_required"});\n  const result=await database.execute({sql:"SELECT r.id,r.result_json,r.report_object_key,r.created_at,u.display_name AS entered_by FROM diagnostic_results r JOIN users u ON u.id=r.entered_by WHERE r.diagnostic_order_id=? ORDER BY r.created_at",args:[request.params.id]});
   await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"diagnostic_result.viewed","diagnostic_order",request.params.id,JSON.stringify({count:result.rows.length})]});
   return {items:result.rows.map(row=>({...row,result:JSON.parse(String(row.result_json))}))};
  });
