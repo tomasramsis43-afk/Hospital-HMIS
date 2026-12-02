@@ -31,7 +31,8 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
         api<{items:UserRow[]}>("/api/admin/users",{},token),
         api<{items:Clinic[]}>("/api/catalog/clinics",{},token),
         api<{items:Provider[]}>("/api/catalog/providers",{},token),
-        api<{items:Service[]}>("/api/catalog/services",{},token)
+        api<{items:Service[]}>("/api/catalog/services",{},token),
+        api<{items:ReceiptBook[]}>("/api/admin/receipt-books",{},token)
       ]);
       setUsers(u.items);setClinics(c.items);setProviders(p.items);setServices(s.items);setBooks(b.items);\n      if(!assignedCashier&&u.items.some(x=>x.role==="cashier"&&Number(x.is_active)===1))setAssignedCashier(u.items.find(x=>x.role==="cashier"&&Number(x.is_active)===1)!.id);
       if(!providerClinic&&c.items.length)setProviderClinic(c.items[0].id);
@@ -43,6 +44,14 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
     event.preventDefault();setError("");setNotice("");
     try{await fn();setNotice(success);await load();}
     catch(e){setError(ar?"تعذر تنفيذ العملية. راجع البيانات وتأكد من عدم تكرار الكود أو اسم المستخدم.":"Operation failed. Check the data and ensure the code or username is unique.");}
+  }
+  async function changeBookStatus(book:ReceiptBook,status:"closed"|"under_review"|"returned"){
+    setError("");setNotice("");
+    try{
+      await api("/api/admin/receipt-books/"+book.id+"/status",{method:"PATCH",body:JSON.stringify({status})},token);
+      setNotice(ar?"تم تحديث حالة الدفتر":"Receipt book status updated");
+      await load();
+    }catch{setError(ar?"تعذر تحديث حالة الدفتر":"Could not update receipt book status");}
   }
   async function toggleUser(user:UserRow){
     setError("");setNotice("");
@@ -86,7 +95,7 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
       </div>
       <button className="primary-action" type="submit" disabled={!assignedCashier||Number(sequenceTo)<Number(sequenceFrom)}><Plus size={15}/>{ar?"تسجيل وتسليم الدفتر":"Register and assign book"}</button>
     </form>
-    <div className="patients-table-wrap"><table className="patients-table"><thead><tr><th>{ar?"الدفتر":"Book"}</th><th>{ar?"النطاق":"Sequence range"}</th><th>{ar?"المستخدم / المتبقي":"Used / remaining"}</th><th>{ar?"أمين الخزنة":"Cashier"}</th><th>{ar?"الحالة":"Status"}</th><th>{ar?"إجراء":"Action"}</th></tr></thead><tbody>{books.map(b=><tr key={b.id}><td><b>{b.book_code}</b></td><td>{b.sequence_from} – {b.sequence_to}</td><td>{b.used_count} / {b.remaining_count}</td><td>{b.assigned_name} ({b.assigned_username})</td><td>{b.status}</td><td>{b.status==="active"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"closed"})},token),ar?"تم إغلاق الدفتر":"Book closed")}>{ar?"إغلاق الدفتر":"Close book"}</button>:b.status==="closed"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"under_review"})},token),ar?"تم تحويل الدفتر للمراجعة":"Send for review")}>{ar?"مراجعة":"Review"}</button>:b.status==="under_review"?<button className="secondary-action" onClick={()=>void submit(new Event("submit") as unknown as FormEvent,()=>api("/api/admin/receipt-books/"+b.id+"/status",{method:"PATCH",body:JSON.stringify({status:"returned"})},token),ar?"تم تسجيل إرجاع الدفتر":"Mark as returned")}>{ar?"تسجيل الإرجاع":"Mark returned"}</button>:<span>—</span>}</td></tr>)}{!books.length&&<tr><td colSpan={6} className="empty-table">{ar?"لا توجد دفاتر مسجلة":"No receipt books registered"}</td></tr>}</tbody></table></div>
+    <div className="patients-table-wrap"><table className="patients-table"><thead><tr><th>{ar?"الدفتر":"Book"}</th><th>{ar?"النطاق":"Sequence range"}</th><th>{ar?"المستخدم / المتبقي":"Used / remaining"}</th><th>{ar?"أمين الخزنة":"Cashier"}</th><th>{ar?"الحالة":"Status"}</th><th>{ar?"إجراء":"Action"}</th></tr></thead><tbody>{books.map(b=><tr key={b.id}><td><b>{b.book_code}</b></td><td>{b.sequence_from} – {b.sequence_to}</td><td>{b.used_count} / {b.remaining_count}</td><td>{b.assigned_name} ({b.assigned_username})</td><td>{b.status}</td><td>{b.status==="active"?<button className="secondary-action" onClick={()=>void changeBookStatus(b,"closed")}>{ar?"إغلاق الدفتر":"Close book"}</button>:b.status==="closed"?<button className="secondary-action" onClick={()=>void changeBookStatus(b,"under_review")}>{ar?"مراجعة":"Review"}</button>:b.status==="under_review"?<button className="secondary-action" onClick={()=>void changeBookStatus(b,"returned")}>{ar?"تسجيل الإرجاع":"Mark returned"}</button>:<span>—</span>}</td></tr>)}{!books.length&&<tr><td colSpan={6} className="empty-table">{ar?"لا توجد دفاتر مسجلة":"No receipt books registered"}</td></tr>}</tbody></table></div>
     <div className="section-heading"><h2>{ar?"البيانات المسجلة":"Configured records"}</h2></div>
     <div className="bottom-grid"><article className="panel"><div className="panel-title"><h2>{ar?"العيادات":"Clinics"}</h2><b>{clinics.length}</b></div>{clinics.map(c=><div className="pharmacy-item" key={c.id}><b>{ar?c.name_ar:c.name_en}</b><small>{c.code}</small></div>)}</article><article className="panel"><div className="panel-title"><h2>{ar?"الأطباء":"Providers"}</h2><b>{providers.length}</b></div>{providers.map(p=><div className="pharmacy-item" key={p.id}><b>{p.display_name}</b><small>{p.staff_code}</small></div>)}</article><article className="panel"><div className="panel-title"><h2>{ar?"الخدمات":"Services"}</h2><b>{services.length}</b></div>{services.map(s=><div className="pharmacy-item" key={s.id}><b>{ar?s.name_ar:s.name_en}</b><small>{s.code} · {s.price_minor} {s.currency_code}</small></div>)}</article></div>
     <p className="privacy-hint">{ar?"كل عمليات إنشاء وتعطيل المستخدمين تُسجل في سجل التدقيق. لا تشارك كلمات المرور ولا تستخدم بيانات مرضى حقيقية في بيئة التطوير.":"User creation and activation changes are audited. Never share passwords or use real patient data in development."}</p>
