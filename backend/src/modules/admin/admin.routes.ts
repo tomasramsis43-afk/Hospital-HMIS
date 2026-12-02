@@ -8,7 +8,7 @@ async function requireAdmin(request:FastifyRequest,reply:FastifyReply):Promise<v
   const user=request.user as {role?:string};
   if(user.role!=="system_admin") await reply.code(403).send({error:"system_admin_required"});
 }
-const roles=["system_admin","medical_director","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"] as const;
+const roles=["system_admin","emergency","medical_director","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"] as const;
 
 export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
   app.post<{Body:{username?:string;password?:string;displayName?:string;role?:typeof roles[number]}}>("/api/admin/users",{preHandler:requireAdmin},async(request,reply)=>{
@@ -67,5 +67,36 @@ export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
     const id=randomUUID();
     try{await database.execute({sql:"INSERT INTO triage_categories(id,code,name_ar,name_en,sort_order) VALUES(?,?,?,?,?)",args:[id,code.trim().toUpperCase(),nameAr.trim(),nameEn.trim(),sortOrder]});return reply.code(201).send({id,code,nameAr,nameEn,sortOrder});}
     catch{return reply.code(409).send({error:"triage_category_code_exists"});}
+  });
+
+  app.get("/api/catalog/clinics",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {role?:string};
+    if(!["system_admin","reception","emergency"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute("SELECT id,code,name_ar,name_en FROM clinics WHERE is_active=1 ORDER BY name_ar");
+    return {items:result.rows};
+  });
+  app.get<{Querystring:{clinicId?:string}}>("/api/catalog/providers",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {role?:string};
+    if(!["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute({sql:"SELECT id,staff_code,display_name,specialty_clinic_id FROM providers WHERE is_active=1 AND (?='' OR specialty_clinic_id=?) ORDER BY display_name",args:[request.query.clinicId??"",request.query.clinicId??""]});
+    return {items:result.rows};
+  });
+  app.get("/api/catalog/services",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {role?:string};
+    if(!["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute("SELECT id,code,name_ar,name_en,price_minor,currency_code FROM service_catalog WHERE is_active=1 ORDER BY name_ar");
+    return {items:result.rows};
+  });
+  app.get("/api/catalog/triage-categories",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {role?:string};
+    if(!["system_admin","emergency"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute("SELECT id,code,name_ar,name_en,sort_order FROM triage_categories WHERE is_active=1 ORDER BY sort_order");
+    return {items:result.rows};
+  });
+  app.get("/api/cashier/receipt-books",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=request.user as {sub?:string;role?:string};
+    if(!actor.sub || !["system_admin","cashier"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute({sql:"SELECT id,book_code,sequence_from,sequence_to,last_used_sequence,status FROM receipt_books WHERE status='active' AND (?='system_admin' OR assigned_to=?) ORDER BY book_code",args:[actor.role??"",actor.sub]});
+    return {items:result.rows};
   });
 }
