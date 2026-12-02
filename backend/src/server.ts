@@ -11,6 +11,7 @@ import { registerReceptionRoutes } from "./modules/reception/reception.routes.js
 import { registerCashierRoutes } from "./modules/cashier/cashier.routes.js";
 import { registerRefundRoutes } from "./modules/refunds/refund.routes.js";
 import { registerAdminRoutes } from "./modules/admin/admin.routes.js";
+import { registerEmergencyRoutes } from "./modules/emergency/emergency.routes.js";
 
 const app = Fastify({ logger: true, bodyLimit: 1_048_576, trustProxy: true });
 await app.register(helmet, { contentSecurityPolicy: false });
@@ -24,6 +25,7 @@ await registerReceptionRoutes(app);
 await registerCashierRoutes(app);
 await registerRefundRoutes(app);
 await registerAdminRoutes(app);
+await registerEmergencyRoutes(app);
 
 try {
   await app.listen({ host: env.host, port: env.port });
