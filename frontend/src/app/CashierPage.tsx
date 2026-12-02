@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {api} from "../api/client";
+import {api,formatMinor} from "../api/client";
 type Pending={visit_id:string;visit_number:string;queue_number:string;mrn:string;patient_name:string;clinic_name:string;provider_name:string;service_name:string;invoice_id:string;invoice_number:string;original_amount_minor:number;discount_amount_minor:number;final_amount_minor:number;currency_code:string};
 type Book={id:string;book_code:string;sequence_from:number;sequence_to:number;last_used_sequence:number|null};
 type Receipt={status:string;receiptNumber:string;amountMinor:number;currencyCode:string;method:string;paidAt:string;patient:{name:string;mrn:string};visit:{number:string;queueNumber:string;clinic:string;provider:string;service:string};invoice:{number:string;originalAmountMinor:number;discountAmountMinor:number;finalAmountMinor:number}};
