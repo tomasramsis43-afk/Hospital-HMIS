@@ -34,7 +34,8 @@ export default function AdminPage({token,language}:{token:string;language:"ar"|"
         api<{items:Service[]}>("/api/catalog/services",{},token),
         api<{items:ReceiptBook[]}>("/api/admin/receipt-books",{},token)
       ]);
-      setUsers(u.items);setClinics(c.items);setProviders(p.items);setServices(s.items);setBooks(b.items);\n      if(!assignedCashier&&u.items.some(x=>x.role==="cashier"&&Number(x.is_active)===1))setAssignedCashier(u.items.find(x=>x.role==="cashier"&&Number(x.is_active)===1)!.id);
+      setUsers(u.items);setClinics(c.items);setProviders(p.items);setServices(s.items);setBooks(b.items);
+      if(!assignedCashier&&u.items.some(x=>x.role==="cashier"&&Number(x.is_active)===1))setAssignedCashier(u.items.find(x=>x.role==="cashier"&&Number(x.is_active)===1)!.id);
       if(!providerClinic&&c.items.length)setProviderClinic(c.items[0].id);
     }catch(e){setError(ar?"تعذر تحميل بيانات الإدارة. تحقق من صلاحيات المدير واتصال الخادم.":"Could not load administration data. Check administrator access and API connectivity.");}
     finally{setBusy(false);}
