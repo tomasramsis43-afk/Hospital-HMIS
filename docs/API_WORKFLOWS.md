@@ -42,4 +42,4 @@ These APIs are an implementation foundation, not a production release. They stil
 - Emergency registration and care are not linked to cashier status; treatment must never wait for payment.
 
 ## Connected frontend modules
-The web client currently includes staff login, patient registry, reception visit preparation, cashier collection with patient receipt printing, and emergency registration/triage. Access tokens are held in application memory and are not persisted to browser local storage. The UI is still missing admin setup and refund work queues, and it must be tested against a real disposable test database before operational use.
+The web client currently includes staff login, patient registry, reception visit preparation, cashier collection with patient receipt printing, and emergency registration/triage. Access tokens are held in application memory and are not persisted to browser local storage. The UI is still missing admin setup and must be tested against a real disposable test database before operational use.
