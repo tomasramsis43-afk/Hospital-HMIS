@@ -24,7 +24,7 @@
 - Supervisor discount approval workflow for discounts above an employee's cap.
 - Receipt reprint/audit UI, cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queues and printed payout receipt UI.
-- Emergency registration, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
+- Emergency registration by MRN or temporary identity, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
 - Clinical paper-record scanning and provenance, lab, radiology, pharmacy, inpatient, inventory, accounting/GL, insurance, reports, realtime updates, notifications, backups, restore drills, observability.
 - Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
