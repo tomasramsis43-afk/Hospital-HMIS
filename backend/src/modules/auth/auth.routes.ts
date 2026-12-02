@@ -25,7 +25,7 @@ export async function requireAuth(request: FastifyRequest): Promise<void> {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post<{Body:{username?:string;password?:string}}>("/api/auth/login", async (request, reply) => {
+  app.post<{Body:{username?:string;password?:string}}>("/api/auth/login", {config:{rateLimit:{max:5,timeWindow:"15 minutes"}}}, async (request, reply) => {
     const username = request.body?.username?.trim().toLowerCase();
     const password = request.body?.password;
     if (!username || !password || password.length > 256) return reply.code(400).send({error:"invalid_credentials"});
@@ -41,6 +41,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(401).send({error:"invalid_credentials"});
     }
     await database.execute({sql:"UPDATE users SET failed_login_count=0,locked_until=NULL WHERE id=?",args:[user.id]});
+    await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),String(user.id),"auth.login","user",String(user.id),JSON.stringify({success:true})]});
     const token = app.jwt.sign({sub:String(user.id),username:String(user.username),role:String(user.role)},{expiresIn:"15m"});
     return {accessToken:token,tokenType:"Bearer",expiresIn:900,user:{id:user.id,username:user.username,displayName:user.display_name,role:user.role}};
   });
@@ -55,7 +56,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const displayName = request.body.displayName?.trim();
     if (!username || username.length < 4 || !password || password.length < 12 || !displayName) return reply.code(400).send({error:"username_min_4_password_min_12_and_display_name_required"});
     const id = randomUUID();
-    await database.execute({sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username,await hashPassword(password),displayName,"system_admin"]});
+    await database.batch([{sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username,await hashPassword(password),displayName,"system_admin"]},{sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),id,"auth.bootstrap_admin","user",id,JSON.stringify({})]}],"write");
     return reply.code(201).send({id,username,displayName,role:"system_admin"});
   });
 }
