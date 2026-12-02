@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import Login from "./Login";
 import PatientsPage from "./PatientsPage";
 import type { SessionUser } from "../api/client";
+import ReceptionPage from "./ReceptionPage";
+import CashierPage from "./CashierPage";
 import { Activity, ArrowDownLeft, ArrowUpLeft, Bell, CalendarDays, ChevronDown, ClipboardList, CreditCard, FlaskConical, Globe2, HeartPulse, LayoutDashboard, Menu, Plus, Search, Settings, ShieldCheck, Users, Wallet } from "lucide-react";
 
 type Language = "ar" | "en";
@@ -43,7 +45,7 @@ export default function App() {
         <div className="breadcrumb">{t.overview}<span>/</span><b>{t.today}</b></div>
         <div className="top-actions"><label className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search}/></label><button className="icon-button" aria-label="Notifications"><Bell size={19}/><i/></button><button className="language-button" onClick={() => setLanguage(isArabic ? "en" : "ar")}><Globe2 size={17}/>{isArabic ? "English" : "العربية"}<ChevronDown size={14}/></button><button className="avatar logout-avatar" title={isArabic?"تسجيل الخروج":"Sign out"} onClick={()=>{setAccessToken(null);setCurrentUser(null);setActive("overview");}}> {currentUser?.displayName?.slice(0,2) ?? "HM"} </button></div>
       </header>
-      {active === "patients" ? <PatientsPage token={accessToken} language={language}/> : <section className="page-content">
+      {active === "patients" ? <PatientsPage token={accessToken} language={language}/> : active === "reception" ? <ReceptionPage token={accessToken} language={language}/> : active === "cashier" ? <CashierPage token={accessToken} language={language}/> : <section className="page-content">
         <div className="welcome-row"><div><div className="eyebrow">{isArabic ? "الأربعاء، ٢ ديسمبر ٢٠٢٦" : "Wednesday, December 2, 2026"}</div><h1>{t.today}</h1><p>{isArabic ? "نظرة عامة على مؤشرات التشغيل في المستشفى" : "An overview of hospital operations"}</p></div><div className="live-pill"><span/> {t.connected}</div></div>
         <div className="notice"><ShieldCheck size={19}/><div><b>{isArabic ? "بيئة تطوير تجريبية" : "Development environment"}</b><span>{t.statusText}</span></div></div>
         <div className="section-heading"><h2>{isArabic ? "مؤشرات الأداء" : "Key indicators"}</h2><span>{isArabic ? "تتحدث عند تفعيل الخدمات" : "Updates when services are enabled"}</span></div>
