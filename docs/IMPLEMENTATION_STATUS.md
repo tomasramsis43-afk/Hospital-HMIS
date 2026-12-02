@@ -17,7 +17,7 @@
 - GitHub Actions CI workflow definition and API workflow/security documentation.
 
 ## Not yet implemented or verified
-- Connected frontend screens still missing for admin configuration, clinics, pharmacy, and reports. Lab, radiology, paper-first medical records, and bilingual printable clinical forms are now connected.
+- Connected frontend screens still missing for admin configuration, clinics, and reports. The pharmacy worklist/dispensing screen is connected; medication catalog and stock-receiving screens remain. Lab, radiology, paper-first medical records, and bilingual printable clinical forms are now connected.
 - A focused unit test suite for discount policy is present. Earlier CI runs passed backend typecheck/tests/audit and frontend build before the latest medical-records UI edits; the newest commits still need a fresh CI run. Integration tests and dependency lockfiles remain outstanding.
 - Actual Turso connection and migration execution; a newly rotated token must be configured as a secret first.
 - Render service configuration/deployment and runtime secrets.
@@ -27,7 +27,7 @@
 - Receipt reprint UI (backend reprint API and audit are present), cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queue and cashier payout screen are connected; printed payout receipt UI remains.
 - Emergency registration by MRN or temporary identity, configurable triage assessments, queue/status APIs, and a connected emergency screen are implemented; clinical workflow validation remains.
-- Actual private document storage/upload integration, pharmacy, inpatient, inventory, accounting/GL, insurance, operational reports, realtime updates, notifications, backups, restore drills, observability. Lab/radiology workflows currently use structured result entry; report file upload and clinical device integrations are not connected.
+- Actual private document storage/upload integration, pharmacy catalog/stock receiving UI, inpatient, broader inventory, accounting/GL, insurance, operational reports, realtime updates, notifications, backups, restore drills, observability. Lab/radiology workflows currently use structured result entry; report file upload and clinical device integrations are not connected.
 - Security threat model, privacy/regulatory review, clinical validation, concurrency/load testing, backup/restore validation, and disaster recovery exercises.
 
 ## Release gate
