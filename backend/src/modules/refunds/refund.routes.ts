@@ -86,6 +86,7 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       const totals=await tx.execute({sql:"SELECT p.amount_minor,COALESCE(SUM(rp.amount_minor),0) AS refunded FROM payments p LEFT JOIN refund_payments rp ON rp.refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=p.id) WHERE p.id=? GROUP BY p.id",args:[refund.rows[0].original_payment_id]});
       const invoiceStatus=Number(totals.rows[0].refunded)>=Number(totals.rows[0].amount_minor)?"refunded":"partially_refunded";
       await tx.execute({sql:"UPDATE invoices SET status=? WHERE id=?",args:[invoiceStatus,refund.rows[0].invoice_id]});
+      if(invoiceStatus==="refunded") await tx.execute({sql:"UPDATE visits SET status='cancelled' WHERE id=(SELECT visit_id FROM invoices WHERE id=?) AND status='paid_waiting'",args:[refund.rows[0].invoice_id]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.paid","refund_payment",id,JSON.stringify({refundRequestId,amountMinor:amount,receiptBookId,physicalReceiptSequence:next})]});
       await tx.commit();
       // The patient-facing response omits internal payout book and paper sequence.
