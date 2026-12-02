@@ -68,3 +68,14 @@ The frontend includes Arabic/English A4 print templates for outpatient consultat
 - Pharmacy staff use `GET /api/pharmacy/worklist` and `GET /api/pharmacy/prescriptions/:id` to process the queue. Available stock lots are returned by `GET /api/pharmacy/medications/:medicationId/lots`, ordered by earliest expiry.
 - `POST /api/pharmacy/dispenses` records a partial or complete dispense. Database triggers enforce matching medication/lot, non-expired lot, available stock, and remaining prescribed quantity; stock balances and prescription status update with the dispense. Dispense history is append-only.
 - The pharmacy worklist/dispensing screen is connected. Catalog management and receiving screens, barcode scanning, substitutions, controlled-drug workflows, interaction checking, and dispensing labels remain to be implemented and clinically validated.
+
+
+## Inpatient admissions and bed management
+- `GET /api/inpatient/wards` and `GET /api/inpatient/beds`: authorized operational staff view active wards and the bed occupancy board.
+- `POST /api/inpatient/wards` and `POST /api/inpatient/rooms`: system administrators configure wards, rooms, and their beds. Room creation is atomic with its bed records.
+- `POST /api/inpatient/admissions`: authorized admission staff register an active patient against an available bed, optionally linked to one outpatient visit or emergency encounter. The patient must not already have an active admission.
+- `GET /api/inpatient/admissions`: list active admissions with current ward, room, and bed.
+- `POST /api/inpatient/admissions/:id/transfer`: move an active admission to another available bed with a mandatory reason. Old and new assignments and the transfer event are preserved.
+- `POST /api/inpatient/admissions/:id/discharge`: configured clinical/medical-records roles record discharge with a mandatory note. Discharge is not blocked by payment status.
+- Database uniqueness constraints prevent multiple active occupants per bed and multiple active bed assignments/admissions for the same patient. Assignment history is append-only.
+- Limitations: no nursing charting, medication administration record, inpatient billing, physician order integration, discharge-summary approval, bed cleaning/turnover workflow, or end-to-end concurrency tests yet. The interface records operational events but does not replace the signed paper clinical decision.
