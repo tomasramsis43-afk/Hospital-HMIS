@@ -60,4 +60,12 @@ export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
     try{await database.execute({sql:"INSERT INTO receipt_books(id,book_code,sequence_from,sequence_to,last_used_sequence,assigned_to,status) VALUES(?,?,?,?,?,?,?)",args:[id,bookCode.trim(),sequenceFrom,sequenceTo,sequenceFrom!-1,assignedTo,"active"]});return reply.code(201).send({id,bookCode,sequenceFrom,sequenceTo,assignedTo,status:"active"});}
     catch{return reply.code(409).send({error:"receipt_book_code_or_user_invalid"});}
   });
+
+  app.post<{Body:{code?:string;nameAr?:string;nameEn?:string;sortOrder?:number}}>("/api/admin/triage-categories",{preHandler:requireAdmin},async(request,reply)=>{
+    const {code,nameAr,nameEn,sortOrder}=request.body??{};
+    if(!code?.trim() || !nameAr?.trim() || !nameEn?.trim() || !Number.isSafeInteger(sortOrder)) return reply.code(400).send({error:"invalid_triage_category"});
+    const id=randomUUID();
+    try{await database.execute({sql:"INSERT INTO triage_categories(id,code,name_ar,name_en,sort_order) VALUES(?,?,?,?,?)",args:[id,code.trim().toUpperCase(),nameAr.trim(),nameEn.trim(),sortOrder]});return reply.code(201).send({id,code,nameAr,nameEn,sortOrder});}
+    catch{return reply.code(409).send({error:"triage_category_code_exists"});}
+  });
 }
