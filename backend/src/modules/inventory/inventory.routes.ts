@@ -60,13 +60,13 @@ export async function registerInventoryRoutes(app:FastifyInstance):Promise<void>
   const b=request.body??{};if(!validText(b.code,40)||!validText(b.nameAr,160)||!validText(b.nameEn,160)||!b.unitId||typeof (b.reorderLevel??0)!=="number"||!Number.isFinite(b.reorderLevel??0)||(b.reorderLevel??0)<0)return reply.code(400).send({error:"invalid_inventory_item"});
   const id=randomUUID();try{await database.batch([{sql:"INSERT INTO inventory_items(id,code,name_ar,name_en,unit_id,reorder_level) VALUES(?,?,?,?,?,?)",args:[id,b.code!.trim().toUpperCase(),b.nameAr!.trim(),b.nameEn!.trim(),b.unitId,b.reorderLevel??0]},{sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),a.sub,"inventory.item.created","inventory_item",id,JSON.stringify({code:b.code,unitId:b.unitId})]}],"write");return reply.code(201).send({id});}catch{return reply.code(409).send({error:"item_code_or_unit_invalid"});}
  });
- app.post<{Body:{type?:string;warehouseId?:string;destinationWarehouseId?:string;department?:string;reference?:string;reason?:string;lines?:Line[]}}>("/api/inventory/movements",{preHandler:requireAuth},async(request,reply)=>{
+ app.post<{Body:{type?:string;warehouseId?:string;destinationWarehouseId?:string;department?:string;reference?:string;reason?:string;adjustmentDirection?:string;lines?:Line[]}}>("/api/inventory/movements",{preHandler:requireAuth},async(request,reply)=>{
   const a=actorOf(request);if(!a.sub||!stockRoles.includes(a.role??""))return reply.code(403).send({error:"inventory_operator_required"});
   const b=request.body??{};const type=b.type;
   if(!["receipt","issue","transfer","adjustment"].includes(type??"")||!b.warehouseId||!validText(b.reason,500)||!Array.isArray(b.lines)||b.lines.length<1||b.lines.length>100||b.lines.some(x=>!x.itemId||!validQty(x.quantity)||!Number.isSafeInteger(x.unitCostMinor??0)||(x.unitCostMinor??0)<0))return reply.code(400).send({error:"invalid_inventory_movement"});
   if(type==="transfer"&&(!b.destinationWarehouseId||b.destinationWarehouseId===b.warehouseId))return reply.code(400).send({error:"different_destination_warehouse_required"});
   if(type==="issue"&&!validText(b.department,120))return reply.code(400).send({error:"department_required_for_issue"});
-  if(type==="adjustment"&&a.role!=="system_admin")return reply.code(403).send({error:"system_admin_approval_required_for_adjustment"});
+  if(type==="adjustment"&&(a.role!=="system_admin"||!["increase","decrease"].includes(b.adjustmentDirection??"")))return reply.code(403).send({error:"system_admin_and_adjustment_direction_required"});
   const aggregated=new Map<string,{quantity:number;cost:number}>();for(const line of b.lines){const prev=aggregated.get(line.itemId!)??{quantity:0,cost:line.unitCostMinor??0};prev.quantity+=line.quantity!;aggregated.set(line.itemId!,prev);}
   const tx=await database.transaction("write");const movementId=randomUUID();const movementNumber="IM-"+Date.now().toString(36).toUpperCase()+"-"+movementId.slice(0,6).toUpperCase();
   try{
@@ -76,7 +76,7 @@ export async function registerInventoryRoutes(app:FastifyInstance):Promise<void>
    for(const [itemId,line] of aggregated){
     const item=await tx.execute({sql:"SELECT id FROM inventory_items WHERE id=? AND is_active=1",args:[itemId]});if(!item.rows.length)throw new Error("invalid_item");
     const lineId=randomUUID();await tx.execute({sql:"INSERT INTO inventory_movement_lines(id,movement_id,item_id,quantity,unit_cost_minor) VALUES(?,?,?,?,?)",args:[lineId,movementId,itemId,line.quantity,line.cost]});
-    const sourceDelta=type==="receipt"||type==="adjustment"?line.quantity:-line.quantity;
+    const sourceDelta=type==="receipt"||(type==="adjustment"&&b.adjustmentDirection==="increase")?line.quantity:-line.quantity;
     await tx.execute({sql:"INSERT INTO inventory_ledger(id,movement_id,movement_line_id,warehouse_id,item_id,quantity_delta) VALUES(?,?,?,?,?,?)",args:[randomUUID(),movementId,lineId,b.warehouseId,itemId,sourceDelta]});
     if(type==="transfer")await tx.execute({sql:"INSERT INTO inventory_ledger(id,movement_id,movement_line_id,warehouse_id,item_id,quantity_delta) VALUES(?,?,?,?,?,?)",args:[randomUUID(),movementId,lineId,b.destinationWarehouseId!,itemId,line.quantity]});
    }
