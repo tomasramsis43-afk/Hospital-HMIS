@@ -58,3 +58,6 @@ The web client currently includes staff login, patient registry, reception visit
 - The assigned department records a structured result with `POST /api/diagnostics/orders/:id/results`; this completes the order. Results are append-only and reads are audited.
 - The frontend includes separate role-gated laboratory and radiology worklists.
 - Limitations: no analyzer/PACS integration, specimen barcode workflow, image/report upload, critical-result escalation, or clinician result acknowledgement yet.
+
+## Printable clinical paper forms
+The frontend includes Arabic/English A4 print templates for outpatient consultation, medical history/examination, prescriptions, laboratory requests, radiology requests, emergency assessment/treatment, nursing notes, and discharge summaries. Clinicians and nurses complete and sign these on paper; authorized medical-records staff later transcribe the signed source into the paper-first medical-record module. The print templates do not create a clinical record or replace a signed source document.
