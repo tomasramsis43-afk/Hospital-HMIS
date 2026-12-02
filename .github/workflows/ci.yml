@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest CI run active for each branch/ref.
+# This avoids stale commits finishing after newer commits and flooding notifications.
+concurrency:
+  group: hospital-hmis-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend:
     runs-on: ubuntu-latest
