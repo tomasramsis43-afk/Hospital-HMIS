@@ -1,9 +1,17 @@
 import Fastify from "fastify";
+import jwt from "@fastify/jwt";
+import rateLimit from "@fastify/rate-limit";
 import { env } from "./config/env.js";
 import { registerHealthRoutes } from "./modules/health/health.routes.js";
+import { registerAuthRoutes } from "./modules/auth/auth.routes.js";
+import { registerPatientRoutes } from "./modules/patients/patient.routes.js";
 
-const app = Fastify({ logger: true, bodyLimit: 1_048_576 });
+const app = Fastify({ logger: true, bodyLimit: 1_048_576, trustProxy: true });
+await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+await app.register(jwt, { secret: env.jwtSecret });
 await registerHealthRoutes(app);
+await registerAuthRoutes(app);
+await registerPatientRoutes(app);
 
 try {
   await app.listen({ host: env.host, port: env.port });
