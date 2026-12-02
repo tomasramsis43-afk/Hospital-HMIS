@@ -20,7 +20,7 @@ export async function registerDiagnosticRoutes(app:FastifyInstance):Promise<void
   if(source.document_type!==allowedType)return reply.code(400).send({error:"document_type_does_not_match_modality"});
   const id=randomUUID();const orderNumber="DX-"+Date.now().toString(36).toUpperCase()+"-"+randomUUID().slice(0,6).toUpperCase();
   await database.batch([
-   {sql:"INSERT INTO diagnostic_orders(id,order_number,medical_document_id,patient_id,visit_id,emergency_encounter_id,modality,requested_items_json,priority,entered_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[id,orderNumber,b.medicalDocumentId,source.patient_id as string,(source.visit_id as string|null)??null,(source.emergency_encounter_id as string|null)??null,b.modality,JSON.stringify(b.requestedItems.map(x=>x.trim())),b.priority??"routine",actor.sub]},
+   {sql:"INSERT INTO diagnostic_orders(id,order_number,medical_document_id,patient_id,visit_id,emergency_encounter_id,modality,requested_items_json,priority,entered_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[id,orderNumber,String(b.medicalDocumentId),String(source.patient_id),source.visit_id == null ? null : String(source.visit_id),source.emergency_encounter_id == null ? null : String(source.emergency_encounter_id),String(b.modality),JSON.stringify(b.requestedItems.map(x=>x.trim())),b.priority??"routine",String(actor.sub)]},
    {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"diagnostic_order.created","diagnostic_order",id,JSON.stringify({modality:b.modality,priority:b.priority??"routine",itemsCount:b.requestedItems.length})]}
   ],"write");
   return reply.code(201).send({id,orderNumber,status:"queued"});
