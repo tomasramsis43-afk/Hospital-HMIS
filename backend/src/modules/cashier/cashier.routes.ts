@@ -19,7 +19,7 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
         await tx.rollback();
         return {status:"already_processed",receiptNumber:duplicate.rows[0].payment_number,amountMinor:Number(duplicate.rows[0].amount_minor)};
       }
-      const invoice=await tx.execute({sql:`SELECT i.id,i.invoice_number,i.final_amount_minor,i.currency_code,i.status,v.id AS visit_id,v.visit_number,v.queue_number,p.mrn,p.full_name AS patient_name,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name
+      const invoice=await tx.execute({sql:`SELECT i.id,i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor,i.currency_code,i.status,v.id AS visit_id,v.visit_number,v.queue_number,p.mrn,p.full_name AS patient_name,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name
         FROM invoices i JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id WHERE i.id=?`,args:[invoiceId]});
       if(!invoice.rows.length){await tx.rollback();return reply.code(404).send({error:"invoice_not_found"});}
       const row=invoice.rows[0];
@@ -38,7 +38,7 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"payment.collected","payment",paymentId,JSON.stringify({invoiceId,amountMinor,method,receiptBookId,physicalReceiptSequence:next})]});
       await tx.commit();
       // The patient-facing response deliberately omits receipt-book ID and paper sequence.
-      return reply.code(201).send({status:"paid",receiptNumber,amountMinor,currencyCode:row.currency_code,method,paidAt:new Date().toISOString(),patient:{name:row.patient_name,mrn:row.mrn},visit:{number:row.visit_number,queueNumber:row.queue_number,clinic:row.clinic_name,provider:row.provider_name,service:row.service_name},invoiceNumber:row.invoice_number});
+      return reply.code(201).send({status:"paid",receiptNumber,amountMinor,currencyCode:row.currency_code,method,paidAt:new Date().toISOString(),patient:{name:row.patient_name,mrn:row.mrn},visit:{number:row.visit_number,queueNumber:row.queue_number,clinic:row.clinic_name,provider:row.provider_name,service:row.service_name},invoice:{number:row.invoice_number,originalAmountMinor:Number(row.original_amount_minor),discountAmountMinor:Number(row.discount_amount_minor),finalAmountMinor:Number(row.final_amount_minor)}});
     }catch(error){
       await tx.rollback();
       app.log.error({err:error},"Cashier payment transaction failed");
