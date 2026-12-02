@@ -1,6 +1,8 @@
 import Fastify from "fastify";
 import jwt from "@fastify/jwt";
 import rateLimit from "@fastify/rate-limit";
+import helmet from "@fastify/helmet";
+import cors from "@fastify/cors";
 import { env } from "./config/env.js";
 import { registerHealthRoutes } from "./modules/health/health.routes.js";
 import { registerAuthRoutes } from "./modules/auth/auth.routes.js";
@@ -11,6 +13,8 @@ import { registerRefundRoutes } from "./modules/refunds/refund.routes.js";
 import { registerAdminRoutes } from "./modules/admin/admin.routes.js";
 
 const app = Fastify({ logger: true, bodyLimit: 1_048_576, trustProxy: true });
+await app.register(helmet, { contentSecurityPolicy: false });
+await app.register(cors, { origin: env.corsOrigin.split(",").map(value => value.trim()), credentials: false, methods: ["GET","POST","PATCH","PUT","DELETE"] });
 await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
 await app.register(jwt, { secret: env.jwtSecret });
 await registerHealthRoutes(app);
