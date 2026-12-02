@@ -4,8 +4,8 @@ import { promisify } from "node:util";
 import { database } from "../../infrastructure/database/client.js";
 
 const scrypt = promisify(scryptCallback);
-type Role = "system_admin" | "emergency" | "reception" | "cashier" | "medical_records" | "lab" | "radiology" | "pharmacy" | "finance" | "auditor";
-const allowedRoles: Role[] = ["system_admin","emergency","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"];
+type Role = "system_admin" | "emergency" | "medical_director" | "reception" | "cashier" | "medical_records" | "lab" | "radiology" | "pharmacy" | "finance" | "auditor";
+const allowedRoles: Role[] = ["system_admin","emergency","medical_director","reception","cashier","medical_records","lab","radiology","pharmacy","finance","auditor"];
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16).toString("hex");
