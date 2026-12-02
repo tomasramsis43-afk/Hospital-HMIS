@@ -47,7 +47,7 @@ export async function registerDiagnosticRoutes(app:FastifyInstance):Promise<void
   const actor=request.user as {sub?:string;role?:string};if(!actor.sub)return reply.code(401).send({error:"unauthorized"});
   const {status,note}=request.body??{};if(!["collected","in_progress","completed","cancelled"].includes(status??""))return reply.code(400).send({error:"invalid_status"});
   const found=await database.execute({sql:"SELECT modality,status FROM diagnostic_orders WHERE id=?",args:[request.params.id]});if(!found.rows.length)return reply.code(404).send({error:"order_not_found"});
-  const modality=String(found.rows[0]?.modality) as "lab"|"radiology";if(!rolesFor(modality).includes(actor.role??""))return reply.code(403).send({error:"department_access_required"});
+  const modality=String(found.rows[0]?.modality) as "lab"|"radiology";if(!["system_admin",modality].includes(actor.role??""))return reply.code(403).send({error:"department_access_required"});
   const current=String(found.rows[0]?.status);const allowed:Record<string,string[]>={queued:["collected","cancelled"],collected:["in_progress","cancelled"],in_progress:["cancelled"]};
   if(!allowed[current]?.includes(status!))return reply.code(409).send({error:"invalid_order_transition"});
   await database.batch([
