@@ -50,3 +50,11 @@ The web client currently includes staff login, patient registry, reception visit
 - `GET /api/medical-records/patients/:patientId` and `GET /api/medical-records/documents/:id`: authorized records staff, medical director, and auditors can inspect the record; reads are audited.
 - `POST /api/medical-records/documents/:id/reviews`: medical director records whether the transcription was verified or needs correction. This is a transcription review, not a medical decision made on behalf of the clinician.
 - `POST /api/medical-records/documents/:id/amendments`: append a reasoned amendment; the original source record cannot be updated or deleted.
+
+## Laboratory and radiology
+- Medical-records staff create a diagnostic order from a paper-entered `lab_order` or `radiology_order` document using `POST /api/diagnostics/orders`.
+- Department worklists: `GET /api/diagnostics/lab/worklist` and `GET /api/diagnostics/radiology/worklist`. Lists are ordered by STAT, urgent, then routine priority.
+- Department staff move an order through queued, collected, and in-progress states using `POST /api/diagnostics/orders/:id/status`. The server rejects invalid state transitions.
+- The assigned department records a structured result with `POST /api/diagnostics/orders/:id/results`; this completes the order. Results are append-only and reads are audited.
+- The frontend includes separate role-gated laboratory and radiology worklists.
+- Limitations: no analyzer/PACS integration, specimen barcode workflow, image/report upload, critical-result escalation, or clinician result acknowledgement yet.
