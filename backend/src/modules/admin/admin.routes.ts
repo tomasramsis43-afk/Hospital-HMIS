@@ -77,7 +77,7 @@ export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
   });
   app.get<{Querystring:{clinicId?:string}}>("/api/catalog/providers",{preHandler:requireAuth},async(request,reply)=>{
     const actor=request.user as {role?:string};
-    if(!["system_admin","reception"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
+    if(!["system_admin","reception","medical_records","medical_director"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
     const result=await database.execute({sql:"SELECT id,staff_code,display_name,specialty_clinic_id FROM providers WHERE is_active=1 AND (?='' OR specialty_clinic_id=?) ORDER BY display_name",args:[request.query.clinicId??"",request.query.clinicId??""]});
     return {items:result.rows};
   });
