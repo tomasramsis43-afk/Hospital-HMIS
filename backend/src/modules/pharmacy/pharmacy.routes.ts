@@ -39,9 +39,9 @@ export async function registerPharmacyRoutes(app:FastifyInstance):Promise<void>{
  app.post<{Body:PrescriptionBody}>("/api/pharmacy/prescriptions",{preHandler:requireAuth},async(request,reply)=>{
   const actor=request.user as {sub?:string;role?:string};if(!allowed(actor,["system_admin","medical_records"]))return reply.code(403).send({error:"medical_records_staff_required"});
   const docId=request.body?.medicalDocumentId;if(!docId)return reply.code(400).send({error:"medical_document_required"});
-  const d=await database.execute({sql:"SELECT id,patient_id,document_type,structured_content_json FROM medical_documents WHERE id=?",args:[docId]});
+  const d=await database.execute({sql:"SELECT id,patient_id,document_type,structured_content_json,(SELECT decision FROM medical_document_reviews r WHERE r.medical_document_id=medical_documents.id ORDER BY reviewed_at DESC LIMIT 1) AS latest_review FROM medical_documents WHERE id=?",args:[docId]});
   if(!d.rows.length)return reply.code(404).send({error:"medical_document_not_found"});
-  const doc=d.rows[0] as Record<string,unknown>;if(doc.document_type!=="prescription")return reply.code(400).send({error:"document_is_not_a_prescription"});
+  const doc=d.rows[0] as Record<string,unknown>;if(doc.document_type!=="prescription")return reply.code(400).send({error:"document_is_not_a_prescription"});if(doc.latest_review!=="verified_transcription")return reply.code(409).send({error:"prescription_transcription_must_be_verified_first"});
   let parsed:unknown;try{parsed=JSON.parse(String(doc.structured_content_json));}catch{return reply.code(400).send({error:"invalid_prescription_content"});}
   const lines=(parsed as {items?:unknown})?.items;if(!Array.isArray(lines)||!lines.length||lines.length>40)return reply.code(400).send({error:"prescription_items_required"});
   const normalized:{medicationId:string;quantity:number;instructions:string}[]=[];
