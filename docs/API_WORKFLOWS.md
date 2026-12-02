@@ -61,3 +61,10 @@ The web client currently includes staff login, patient registry, reception visit
 
 ## Printable clinical paper forms
 The frontend includes Arabic/English A4 print templates for outpatient consultation, medical history/examination, prescriptions, laboratory requests, radiology requests, emergency assessment/treatment, nursing notes, and discharge summaries. Clinicians and nurses complete and sign these on paper; authorized medical-records staff later transcribe the signed source into the paper-first medical-record module. The print templates do not create a clinical record or replace a signed source document.
+
+## Pharmacy and medication inventory
+- System administrators manage the medication catalog through `POST /api/pharmacy/medications`; authorized pharmacy staff receive batches through `POST /api/pharmacy/stock-lots`.
+- Medical-records staff queue a prescription using `POST /api/pharmacy/prescriptions` after its paper transcription has been verified by the medical director. The source document must be of type `prescription` and contain an `items` array with medication IDs, integer quantities, and optional instructions.
+- Pharmacy staff use `GET /api/pharmacy/worklist` and `GET /api/pharmacy/prescriptions/:id` to process the queue. Available stock lots are returned by `GET /api/pharmacy/medications/:medicationId/lots`, ordered by earliest expiry.
+- `POST /api/pharmacy/dispenses` records a partial or complete dispense. Database triggers enforce matching medication/lot, non-expired lot, available stock, and remaining prescribed quantity; stock balances and prescription status update with the dispense. Dispense history is append-only.
+- The pharmacy worklist/dispensing screen is connected. Catalog management and receiving screens, barcode scanning, substitutions, controlled-drug workflows, interaction checking, and dispensing labels remain to be implemented and clinically validated.
