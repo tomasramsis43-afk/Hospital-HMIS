@@ -9,7 +9,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "migrate": "tsx scripts/migrate.ts",
-    "test": "node --test"
+    "test": "npm run build && node --test"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
