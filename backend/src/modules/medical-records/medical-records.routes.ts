@@ -25,7 +25,7 @@ export async function registerMedicalRecordsRoutes(app:FastifyInstance):Promise<
     if(body.emergencyEncounterId){const e=await database.execute({sql:"SELECT id FROM emergency_encounters WHERE id=? AND patient_id=?",args:[body.emergencyEncounterId,body.patientId]});if(!e.rows.length)return reply.code(400).send({error:"emergency_patient_mismatch"});}
     const id=randomUUID();
     await database.batch([
-      {sql:"INSERT INTO medical_documents(id,patient_id,visit_id,emergency_encounter_id,document_type,author_provider_id,source_document_date,entered_by,scan_object_key,structured_content_json) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[id,body.patientId,body.visitId??null,body.emergencyEncounterId??null,body.documentType!,body.authorProviderId!,body.sourceDocumentDate!,actor.sub,body.scanObjectKey!,content]},
+      {sql:"INSERT INTO medical_documents(id,patient_id,visit_id,emergency_encounter_id,document_type,author_provider_id,source_document_date,entered_by,scan_object_key,structured_content_json) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[id,body.patientId!,body.visitId??null,body.emergencyEncounterId??null,body.documentType!,body.authorProviderId!,body.sourceDocumentDate!,actor.sub!,body.scanObjectKey!,content]},
       {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"medical_document.entered","medical_document",id,JSON.stringify({documentType:body.documentType,authorProviderId:body.authorProviderId,sourceDocumentDate:body.sourceDocumentDate})]}
     ],"write");
     return reply.code(201).send({id,status:"pending_transcription_review"});
