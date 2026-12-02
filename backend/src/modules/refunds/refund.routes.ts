@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
+import { calculateRefundableBalance } from "../../shared/refund-policy.js";
 
 type RequestBody={invoiceId?:string;paymentId?:string;amountMinor?:number;reason?:string};
 type ApprovalBody={decision?:"approved"|"rejected";note?:string};
@@ -20,9 +21,11 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
         WHERE i.id=? AND p.id=?`,args:[invoiceId,paymentId]});
       if(!source.rows.length){await tx.rollback();return reply.code(404).send({error:"paid_invoice_or_payment_not_found"});}
       if(source.rows[0].invoice_status==="void"){await tx.rollback();return reply.code(409).send({error:"invoice_void"});}
-      const already=await tx.execute({sql:"SELECT COALESCE(SUM(amount_minor),0) AS total FROM refund_payments WHERE refund_request_id IN (SELECT id FROM refund_requests WHERE invoice_id=?)",args:[invoiceId]});
-      const outstanding=Number(source.rows[0].amount_minor)-Number(already.rows[0]?.total??0);
-      if(amountMinor!>outstanding){await tx.rollback();return reply.code(409).send({error:"refund_exceeds_net_paid_amount",remainingRefundableMinor:outstanding});}
+      // Reserve amounts from every non-rejected request, not only payouts already executed.
+      // This prevents multiple pending requests from collectively exceeding the original payment.
+      const reserved=await tx.execute({sql:"SELECT COALESCE(SUM(requested_amount_minor),0) AS total FROM refund_requests WHERE original_payment_id=? AND status IN ('requested','pending_review','approved','paid')",args:[paymentId]});
+      const outstanding=calculateRefundableBalance(Number(source.rows[0].amount_minor),Number(reserved.rows[0]?.total??0));
+      if(amountMinor!>outstanding){await tx.rollback();return reply.code(409).send({error:"refund_exceeds_remaining_payment",remainingRefundableMinor:outstanding});}
       const requiresClinical= ["in_consultation","completed"].includes(String(source.rows[0].visit_status));
       const id=randomUUID();
       await tx.execute({sql:"INSERT INTO refund_requests(id,invoice_id,original_payment_id,requested_amount_minor,reason,requested_by,status) VALUES(?,?,?,?,?,?,?)",args:[id,invoiceId,paymentId,amountMinor!,reason.trim(),actor.sub,requiresClinical?"pending_review":"requested"]});
