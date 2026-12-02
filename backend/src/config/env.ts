@@ -6,12 +6,15 @@ function required(name: string): string {
   return value;
 }
 
+const jwtSecret = required("JWT_SECRET");
+if (Buffer.byteLength(jwtSecret, "utf8") < 32) throw new Error("JWT_SECRET must contain at least 32 bytes");
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   host: process.env.HOST ?? "0.0.0.0",
   port: Number(process.env.PORT ?? 8080),
   tursoUrl: required("TURSO_DATABASE_URL"),
   tursoAuthToken: required("TURSO_AUTH_TOKEN"),
-  jwtSecret: required("JWT_SECRET"),
+  jwtSecret,
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
 };
