@@ -19,7 +19,7 @@ export async function registerPatientRoutes(app: FastifyInstance): Promise<void>
     const year = new Date().getUTCFullYear();
     let mrn = "";
     for (let attempt=0; attempt<4; attempt++) {
-      mrn = `H${year}-${Math.floor(10000000+Math.random()*90000000)}`;
+      mrn = `H${year}-${randomInt(10000000,100000000)}`;
       const exists = await database.execute({sql:"SELECT 1 FROM patients WHERE mrn=?",args:[mrn]});
       if (exists.rows.length === 0) break;
       mrn = "";
