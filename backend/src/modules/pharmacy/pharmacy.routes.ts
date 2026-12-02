@@ -24,7 +24,7 @@ export async function registerPharmacyRoutes(app:FastifyInstance):Promise<void>{
  });
  app.post<{Body:StockBody}>("/api/pharmacy/stock-lots",{preHandler:requireAuth},async(request,reply)=>{
   const actor=request.user as {sub?:string;role?:string};if(!allowed(actor,["system_admin","pharmacy"]))return reply.code(403).send({error:"pharmacy_stock_access_required"});
-  const b=request.body??{};if(!b.medicationId||!b.lotNumber?.trim()||!b.expiryDate||!/^\d{4}-\d{2}-\d{2}$/.test(b.expiryDate)||!Number.isSafeInteger(b.quantity)||!b.quantity||b.quantity<1||b.quantity>1000000||!Number.isSafeInteger(b.unitCostMinor??0)||(b.unitCostMinor??0)<0)return reply.code(400).send({error:"invalid_stock_lot"});
+  const b=request.body??{};if(!b.medicationId||!b.lotNumber?.trim()||!b.expiryDate||!/^\d{4}-\d{2}-\d{2}$/.test(b.expiryDate)||Number.isNaN(Date.parse(b.expiryDate+"T00:00:00Z"))||new Date(b.expiryDate+"T00:00:00Z").toISOString().slice(0,10)!==b.expiryDate||!Number.isSafeInteger(b.quantity)||!b.quantity||b.quantity<1||b.quantity>1000000||!Number.isSafeInteger(b.unitCostMinor??0)||(b.unitCostMinor??0)<0)return reply.code(400).send({error:"invalid_stock_lot"});
   if(b.expiryDate<new Date().toISOString().slice(0,10))return reply.code(400).send({error:"expired_lot_cannot_be_received"});
   const id=randomUUID();try{await database.batch([
    {sql:"INSERT INTO pharmacy_stock_lots(id,medication_id,lot_number,expiry_date,quantity_received,quantity_available,unit_cost_minor,received_by) VALUES(?,?,?,?,?,?,?,?)",args:[id,b.medicationId,b.lotNumber.trim(),b.expiryDate,b.quantity,b.quantity,b.unitCostMinor??0,actor.sub!]},
