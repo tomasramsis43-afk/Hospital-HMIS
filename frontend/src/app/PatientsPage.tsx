@@ -1,4 +1,5 @@
 import { useEffect,useState } from "react";
+import type { FormEvent } from "react";
 import { Plus,RefreshCw,Search,UserRound } from "lucide-react";
 import { api } from "../api/client";
 
@@ -17,7 +18,7 @@ export default function PatientsPage({token,language}:{token:string;language:"ar
   const [notice,setNotice]=useState("");
   async function load(search=query){setLoading(true);setError("");try{const data=await api<{items:Patient[]}>("/api/patients?q="+encodeURIComponent(search),{},token);setItems(data.items);}catch(e){setError(ar?"تعذر تحميل ملفات المرضى":"Could not load patient records");}finally{setLoading(false);}}
   useEffect(()=>{void load("");},[token]);
-  async function create(event:React.FormEvent){event.preventDefault();setError("");setNotice("");try{const patient=await api<Patient>("/api/patients",{method:"POST",body:JSON.stringify({fullName,dateOfBirth:dateOfBirth||undefined,sex,phone:phone||undefined})},token);setNotice((ar?"تم إنشاء ملف المريض: ":"Patient record created: ")+patient.mrn);setFullName("");setDateOfBirth("");setSex("unknown");setPhone("");setShowForm(false);await load("");}catch(e){setError(ar?"تعذر إنشاء ملف المريض. تحقق من البيانات والصلاحيات.":"Could not create patient. Check the data and your permissions.");}}
+  async function create(event:FormEvent){event.preventDefault();setError("");setNotice("");try{const patient=await api<Patient>("/api/patients",{method:"POST",body:JSON.stringify({fullName,dateOfBirth:dateOfBirth||undefined,sex,phone:phone||undefined})},token);setNotice((ar?"تم إنشاء ملف المريض: ":"Patient record created: ")+patient.mrn);setFullName("");setDateOfBirth("");setSex("unknown");setPhone("");setShowForm(false);await load("");}catch(e){setError(ar?"تعذر إنشاء ملف المريض. تحقق من البيانات والصلاحيات.":"Could not create patient. Check the data and your permissions.");}}
   return <section className="page-content">
     <div className="welcome-row"><div><div className="eyebrow">{ar?"إدارة السجلات":"RECORDS MANAGEMENT"}</div><h1>{ar?"ملفات المرضى":"Patient records"}</h1><p>{ar?"تسجيل المرضى والبحث عن ملفاتهم":"Register patients and find existing records"}</p></div><button className="primary-action" onClick={()=>setShowForm(v=>!v)}><Plus size={16}/>{ar?"تسجيل مريض":"Register patient"}</button></div>
     {notice&&<div className="success-message">{notice}</div>}{error&&<div className="login-error">{error}</div>}
