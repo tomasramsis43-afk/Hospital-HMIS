@@ -9,6 +9,11 @@ const configRoles=["system_admin"];
 function actorOf(request:{user:unknown}):Actor{return request.user as Actor;}
 
 export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>{
+  app.get("/api/inpatient/wards",{preHandler:requireAuth},async(request,reply)=>{
+    const actor=actorOf(request);if(!actor.sub||!operationalRoles.includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
+    const result=await database.execute("SELECT id,code,name_ar,name_en FROM inpatient_wards WHERE is_active=1 ORDER BY code LIMIT 200");
+    return {items:result.rows};
+  });
   app.get("/api/inpatient/beds",{preHandler:requireAuth},async(request,reply)=>{
     const actor=actorOf(request);
     if(!actor.sub||!operationalRoles.includes(actor.role??""))return reply.code(403).send({error:"forbidden"});
