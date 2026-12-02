@@ -1,4 +1,7 @@
 import { useMemo, useState } from "react";
+import Login from "./Login";
+import PatientsPage from "./PatientsPage";
+import type { SessionUser } from "../api/client";
 import { Activity, ArrowDownLeft, ArrowUpLeft, Bell, CalendarDays, ChevronDown, ClipboardList, CreditCard, FlaskConical, Globe2, HeartPulse, LayoutDashboard, Menu, Plus, Search, Settings, ShieldCheck, Users, Wallet } from "lucide-react";
 
 type Language = "ar" | "en";
@@ -16,8 +19,11 @@ export default function App() {
   const [language, setLanguage] = useState<Language>("ar");
   const [active, setActive] = useState("overview");
   const [query, setQuery] = useState("");
+  const [accessToken,setAccessToken] = useState<string | null>(null);
+  const [currentUser,setCurrentUser] = useState<SessionUser | null>(null);
   const t = useMemo(() => copy[language], [language]);
   const isArabic = language === "ar";
+  if (!accessToken) return <Login language={language} onSuccess={(token,user)=>{setAccessToken(token);setCurrentUser(user);}}/>;
   const cards = [
     { label: t.visits, value: "—", note: "لا توجد بيانات متصلة", icon: CalendarDays, tone: "blue" },
     { label: t.waiting, value: "—", note: "بانتظار ربط نظام الدور", icon: Users, tone: "amber" },
@@ -35,9 +41,9 @@ export default function App() {
       <header className="topbar">
         <button className="icon-button mobile-menu" aria-label="Menu"><Menu size={20}/></button>
         <div className="breadcrumb">{t.overview}<span>/</span><b>{t.today}</b></div>
-        <div className="top-actions"><label className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search}/></label><button className="icon-button" aria-label="Notifications"><Bell size={19}/><i/></button><button className="language-button" onClick={() => setLanguage(isArabic ? "en" : "ar")}><Globe2 size={17}/>{isArabic ? "English" : "العربية"}<ChevronDown size={14}/></button><div className="avatar">HM</div></div>
+        <div className="top-actions"><label className="search-box"><Search size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search}/></label><button className="icon-button" aria-label="Notifications"><Bell size={19}/><i/></button><button className="language-button" onClick={() => setLanguage(isArabic ? "en" : "ar")}><Globe2 size={17}/>{isArabic ? "English" : "العربية"}<ChevronDown size={14}/></button><button className="avatar logout-avatar" title={isArabic?"تسجيل الخروج":"Sign out"} onClick={()=>{setAccessToken(null);setCurrentUser(null);setActive("overview");}}> {currentUser?.displayName?.slice(0,2) ?? "HM"} </button></div>
       </header>
-      <section className="page-content">
+      {active === "patients" ? <PatientsPage token={accessToken} language={language}/> : <section className="page-content">
         <div className="welcome-row"><div><div className="eyebrow">{isArabic ? "الأربعاء، ٢ ديسمبر ٢٠٢٦" : "Wednesday, December 2, 2026"}</div><h1>{t.today}</h1><p>{isArabic ? "نظرة عامة على مؤشرات التشغيل في المستشفى" : "An overview of hospital operations"}</p></div><div className="live-pill"><span/> {t.connected}</div></div>
         <div className="notice"><ShieldCheck size={19}/><div><b>{isArabic ? "بيئة تطوير تجريبية" : "Development environment"}</b><span>{t.statusText}</span></div></div>
         <div className="section-heading"><h2>{isArabic ? "مؤشرات الأداء" : "Key indicators"}</h2><span>{isArabic ? "تتحدث عند تفعيل الخدمات" : "Updates when services are enabled"}</span></div>
@@ -45,7 +51,7 @@ export default function App() {
         <div className="section-heading"><h2>{t.quick}</h2></div>
         <div className="quick-grid"><button onClick={() => setActive("patients")}><span className="quick-icon"><Plus size={20}/></span><b>{t.newPatient}</b><small>{isArabic ? "إنشاء ملف مريض جديد" : "Create a new patient record"}</small><ArrowUpLeft size={17}/></button><button onClick={() => setActive("reception")}><span className="quick-icon teal"><ClipboardList size={20}/></span><b>{t.newVisit}</b><small>{isArabic ? "تجهيز زيارة في الاستقبال" : "Prepare a reception visit"}</small><ArrowUpLeft size={17}/></button><button onClick={() => setActive("cashier")}><span className="quick-icon orange"><Wallet size={20}/></span><b>{t.collect}</b><small>{isArabic ? "إدارة التحصيل والإيصالات" : "Payments and receipts"}</small><ArrowUpLeft size={17}/></button></div>
         <div className="bottom-grid"><article className="panel"><div className="panel-title"><h2>{t.queue}</h2><span className="muted-tag">{isArabic ? "غير متصل" : "Not connected"}</span></div><div className="empty-state"><div><Users size={25}/></div><b>{isArabic ? "قائمة الانتظار غير مفعلة بعد" : "Waiting queue is not active yet"}</b><p>{isArabic ? "ستظهر الحالات بعد استكمال الاستقبال والتحصيل." : "Visits will appear after reception and cashier workflows are implemented."}</p></div></article><article className="panel"><div className="panel-title"><h2>{t.activity}</h2><ArrowDownLeft size={17}/></div><div className="empty-state compact"><div><Activity size={23}/></div><p>{t.activityText}</p></div></article></div>
-      </section>
+      </section>}
       <footer>{isArabic ? "نظام إدارة المستشفى • إصدار تأسيسي" : "Hospital HMIS • Foundation build"} <span>Secure by design</span></footer>
     </main>
   </div>;
