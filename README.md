@@ -44,6 +44,13 @@ See [Turso setup](docs/TURSO_SETUP.md) and [architecture](docs/ARCHITECTURE.md).
 - Financial and clinical workflows require dedicated authorization, audit, idempotency, and independent validation.
 - Emergency care must not be blocked by payment collection.
 
-## Deployment
+## Development deployment
 
-Render deployment is not yet configured or approved. Review the infrastructure plan and any costs before creating services.
+A development deployment is currently running on Render:
+
+- Web dashboard: https://hospital-hmis-web.onrender.com
+- Backend API: https://hospital-hmis-api-iwq1.onrender.com
+- Liveness: https://hospital-hmis-api-iwq1.onrender.com/health/live
+- Readiness (includes a live database `SELECT 1` check): https://hospital-hmis-api-iwq1.onrender.com/health/ready
+
+The services are for development verification only. A successful health probe and CI build do not establish clinical, financial, privacy, or production readiness. Do not use real patient data. Keep database credentials and bootstrap secrets in Render environment secrets only; never commit them. Remove the one-time `BOOTSTRAP_ADMIN_TOKEN` after creating the first administrator.
