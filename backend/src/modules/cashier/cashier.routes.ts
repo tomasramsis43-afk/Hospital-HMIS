@@ -15,15 +15,6 @@ function patientReceipt(row:any){
     invoice:{number:row.invoice_number,originalAmountMinor:Number(row.original_amount_minor),discountAmountMinor:Number(row.discount_amount_minor),finalAmountMinor:Number(row.final_amount_minor)}};
 }
 export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
-  app.get("/api/cashier/receipt-books",{preHandler:requireAuth},async(request,reply)=>{
-    const actor=request.user as {sub?:string;role?:string};
-    if(!actor.sub || !["system_admin","cashier"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
-    const result=actor.role==="system_admin"
-      ? await database.execute("SELECT id,book_code,sequence_from,sequence_to,last_used_sequence,status FROM receipt_books WHERE status='active' ORDER BY book_code")
-      : await database.execute({sql:"SELECT id,book_code,sequence_from,sequence_to,last_used_sequence,status FROM receipt_books WHERE status='active' AND assigned_to=? ORDER BY book_code",args:[actor.sub]});
-    return {items:result.rows};
-  });
-
   app.post<{Body:PaymentBody}>("/api/cashier/payments",{preHandler:requireAuth},async(request,reply)=>{
     const actor=request.user as {sub?:string;role?:string};
     if(!actor.sub || !["system_admin","cashier"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
