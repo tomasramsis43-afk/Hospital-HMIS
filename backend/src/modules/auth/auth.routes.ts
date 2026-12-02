@@ -46,17 +46,34 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     return {accessToken:token,tokenType:"Bearer",expiresIn:900,user:{id:user.id,username:user.username,displayName:user.display_name,role:user.role}};
   });
 
-  app.post<{Body:{bootstrapToken?:string;username?:string;password?:string;displayName?:string}}>("/api/auth/bootstrap-admin", async (request, reply) => {
+  app.post<{Body:{bootstrapToken?:string;username?:string;password?:string;displayName?:string}}>("/api/auth/bootstrap-admin", {config:{rateLimit:{max:3,timeWindow:"15 minutes"}}}, async (request, reply) => {
     const configured = process.env.BOOTSTRAP_ADMIN_TOKEN;
-    if (!configured || !request.body?.bootstrapToken || request.body.bootstrapToken !== configured) return reply.code(404).send({error:"not_found"});
-    const count = await database.execute("SELECT COUNT(*) AS total FROM users");
-    if (Number(count.rows[0]?.total ?? 0) !== 0) return reply.code(409).send({error:"bootstrap_already_used"});
+    const suppliedToken = request.body?.bootstrapToken;
+    if (!configured || !suppliedToken) return reply.code(404).send({error:"not_found"});
+    const expectedBytes=Buffer.from(configured,"utf8");
+    const suppliedBytes=Buffer.from(suppliedToken,"utf8");
+    if (expectedBytes.length!==suppliedBytes.length || !timingSafeEqual(expectedBytes,suppliedBytes)) return reply.code(404).send({error:"not_found"});
+
     const username = request.body.username?.trim().toLowerCase();
     const password = request.body.password;
     const displayName = request.body.displayName?.trim();
-    if (!username || username.length < 4 || !password || password.length < 12 || !displayName) return reply.code(400).send({error:"username_min_4_password_min_12_and_display_name_required"});
-    const id = randomUUID();
-    await database.batch([{sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username,await hashPassword(password),displayName,"system_admin"]},{sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),id,"auth.bootstrap_admin","user",id,JSON.stringify({})]}],"write");
-    return reply.code(201).send({id,username,displayName,role:"system_admin"});
+    if (!username || username.length < 4 || !password || password.length < 12 || password.length > 256 || !displayName) return reply.code(400).send({error:"username_min_4_password_min_12_and_display_name_required"});
+
+    // Keep the empty-database check and first-admin insert in one write transaction.
+    // Concurrent bootstrap requests must never create multiple initial administrators.
+    const tx=await database.transaction("write");
+    try {
+      const count=await tx.execute("SELECT COUNT(*) AS total FROM users");
+      if(Number(count.rows[0]?.total??0)!==0){await tx.rollback();return reply.code(409).send({error:"bootstrap_already_used"});}
+      const id=randomUUID();
+      await tx.execute({sql:"INSERT INTO users(id,username,password_hash,display_name,role) VALUES(?,?,?,?,?)",args:[id,username,await hashPassword(password),displayName,"system_admin"]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),id,"auth.bootstrap_admin","user",id,JSON.stringify({})]});
+      await tx.commit();
+      return reply.code(201).send({id,username,displayName,role:"system_admin"});
+    } catch(error) {
+      await tx.rollback();
+      app.log.error({err:error},"Initial administrator bootstrap failed");
+      return reply.code(409).send({error:"bootstrap_conflict_or_failure"});
+    }
   });
 }
