@@ -37,10 +37,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (!valid) {
       const attempts = Number(user.failed_login_count ?? 0) + 1;
       const lock = attempts >= 5 ? new Date(Date.now()+15*60*1000).toISOString() : null;
-      await database.execute({sql:"UPDATE users SET failed_login_count=?,locked_until=? WHERE id=?",args:[attempts,lock,user.id]});
+      await database.execute({sql:"UPDATE users SET failed_login_count=?,locked_until=? WHERE id=?",args:[attempts,lock,String(user.id)]});
       return reply.code(401).send({error:"invalid_credentials"});
     }
-    await database.execute({sql:"UPDATE users SET failed_login_count=0,locked_until=NULL WHERE id=?",args:[user.id]});
+    await database.execute({sql:"UPDATE users SET failed_login_count=0,locked_until=NULL WHERE id=?",args:[String(user.id)]});
     await database.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),String(user.id),"auth.login","user",String(user.id),JSON.stringify({success:true})]});
     const token = app.jwt.sign({sub:String(user.id),username:String(user.username),role:String(user.role)},{expiresIn:"15m"});
     return {accessToken:token,tokenType:"Bearer",expiresIn:900,user:{id:user.id,username:user.username,displayName:user.display_name,role:user.role}};
