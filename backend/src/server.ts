@@ -5,6 +5,7 @@ import { env } from "./config/env.js";
 import { registerHealthRoutes } from "./modules/health/health.routes.js";
 import { registerAuthRoutes } from "./modules/auth/auth.routes.js";
 import { registerPatientRoutes } from "./modules/patients/patient.routes.js";
+import { registerReceptionRoutes } from "./modules/reception/reception.routes.js";
 
 const app = Fastify({ logger: true, bodyLimit: 1_048_576, trustProxy: true });
 await app.register(rateLimit, { max: 100, timeWindow: "1 minute" });
@@ -12,6 +13,7 @@ await app.register(jwt, { secret: env.jwtSecret });
 await registerHealthRoutes(app);
 await registerAuthRoutes(app);
 await registerPatientRoutes(app);
+await registerReceptionRoutes(app);
 
 try {
   await app.listen({ host: env.host, port: env.port });
