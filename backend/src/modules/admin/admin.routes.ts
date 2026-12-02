@@ -84,12 +84,52 @@ export async function registerAdminRoutes(app:FastifyInstance):Promise<void>{
     catch{return reply.code(409).send({error:"service_code_exists"});}
   });
 
+  app.get("/api/admin/receipt-books",{preHandler:requireAdmin},async()=>{
+    const result=await database.execute(`SELECT b.id,b.book_code,b.sequence_from,b.sequence_to,b.last_used_sequence,b.assigned_to,b.status,
+      u.username AS assigned_username,u.display_name AS assigned_name,
+      CASE WHEN b.last_used_sequence IS NULL THEN 0 ELSE b.last_used_sequence-b.sequence_from+1 END AS used_count,
+      b.sequence_to-b.sequence_from+1-CASE WHEN b.last_used_sequence IS NULL THEN 0 ELSE b.last_used_sequence-b.sequence_from+1 END AS remaining_count
+      FROM receipt_books b JOIN users u ON u.id=b.assigned_to ORDER BY b.book_code`);
+    return {items:result.rows};
+  });
+
+  app.patch<{Params:{id:string};Body:{status?:"active"|"closed"|"returned"|"under_review"}}>("/api/admin/receipt-books/:id/status",{preHandler:requireAdmin},async(request,reply)=>{
+    const {status}=request.body??{};
+    if(!["active","closed","returned","under_review"].includes(status??"")) return reply.code(400).send({error:"invalid_receipt_book_status"});
+    const tx=await database.transaction("write");
+    try{
+      const book=await tx.execute({sql:"SELECT id,status,last_used_sequence FROM receipt_books WHERE id=?",args:[request.params.id]});
+      if(!book.rows.length){await tx.rollback();return reply.code(404).send({error:"receipt_book_not_found"});}
+      const current=String(book.rows[0].status);
+      if(current===status){await tx.rollback();return {status:"unchanged"};}
+      if(current==="returned" || (current==="closed" && status==="active")) {
+        await tx.rollback();return reply.code(409).send({error:"receipt_book_transition_not_allowed"});
+      }
+      if(status==="active" && current!=="under_review") {
+        await tx.rollback();return reply.code(409).send({error:"only_reviewed_books_can_be_reactivated"});
+      }
+      await tx.execute({sql:"UPDATE receipt_books SET status=? WHERE id=?",args:[status!,request.params.id]});
+      const actor=request.user as {sub:string};
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"admin.receipt_book_status_changed","receipt_book",request.params.id,JSON.stringify({from:current,to:status,lastUsedSequence:book.rows[0].last_used_sequence})]});
+      await tx.commit();
+      return {status:"updated",bookStatus:status};
+    }catch(error){await tx.rollback();app.log.error({err:error},"Receipt book status update failed");return reply.code(409).send({error:"receipt_book_status_update_failed"});}
+  });
+
   app.post<{Body:{bookCode?:string;sequenceFrom?:number;sequenceTo?:number;assignedTo?:string}}>("/api/admin/receipt-books",{preHandler:requireAdmin},async(request,reply)=>{
     const {bookCode,sequenceFrom,sequenceTo,assignedTo}=request.body??{};
     if(!bookCode?.trim() || !Number.isSafeInteger(sequenceFrom) || !Number.isSafeInteger(sequenceTo) || (sequenceFrom??0)<1 || (sequenceTo??0)<(sequenceFrom??0) || !assignedTo) return reply.code(400).send({error:"invalid_receipt_book"});
     const id=randomUUID();
-    try{await database.execute({sql:"INSERT INTO receipt_books(id,book_code,sequence_from,sequence_to,last_used_sequence,assigned_to,status) VALUES(?,?,?,?,?,?,?)",args:[id,bookCode.trim(),sequenceFrom!,sequenceTo!,sequenceFrom!-1,assignedTo!,"active"]});return reply.code(201).send({id,bookCode,sequenceFrom,sequenceTo,assignedTo,status:"active"});}
-    catch{return reply.code(409).send({error:"receipt_book_code_or_user_invalid"});}
+    const tx=await database.transaction("write");
+    try{
+      const user=await tx.execute({sql:"SELECT id,role,is_active FROM users WHERE id=?",args:[assignedTo!]});
+      if(!user.rows.length || user.rows[0].role!=="cashier" || Number(user.rows[0].is_active)!==1){await tx.rollback();return reply.code(400).send({error:"active_cashier_required_for_receipt_book"});}
+      await tx.execute({sql:"INSERT INTO receipt_books(id,book_code,sequence_from,sequence_to,last_used_sequence,assigned_to,status) VALUES(?,?,?,?,?,?,?)",args:[id,bookCode.trim(),sequenceFrom!,sequenceTo!,sequenceFrom!-1,assignedTo!,"active"]});
+      const actor=request.user as {sub:string};
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"admin.receipt_book_created","receipt_book",id,JSON.stringify({bookCode:bookCode.trim(),sequenceFrom,sequenceTo,assignedTo})]});
+      await tx.commit();
+      return reply.code(201).send({id,bookCode,sequenceFrom,sequenceTo,assignedTo,status:"active"});
+    }catch(error){await tx.rollback();app.log.error({err:error},"Receipt book creation failed");return reply.code(409).send({error:"receipt_book_code_exists_or_creation_failed"});}
   });
 
   app.post<{Body:{code?:string;nameAr?:string;nameEn?:string;sortOrder?:number}}>("/api/admin/triage-categories",{preHandler:requireAdmin},async(request,reply)=>{
