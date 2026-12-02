@@ -69,7 +69,7 @@ export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>
     const allowed=(prior==="registered" || prior==="triaged") && next==="in_care" || (prior==="in_care" && ["admitted","discharged","transferred"].includes(next??"")) || (prior==="admitted" && ["discharged","transferred"].includes(next??""));
     if(!allowed) return reply.code(409).send({error:"invalid_status_transition"});
     await database.batch([
-      {sql:"UPDATE emergency_encounters SET status=? WHERE id=?",args:[next,request.params.id]},
+      {sql:"UPDATE emergency_encounters SET status=? WHERE id=?",args:[next!,request.params.id]},
       {sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"emergency.status_changed","emergency_encounter",request.params.id,JSON.stringify({from:prior,to:next})]}
     ],"write");
     return {id:request.params.id,status:next};
