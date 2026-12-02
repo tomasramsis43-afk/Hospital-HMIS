@@ -13,4 +13,5 @@ export const env = {
   tursoUrl: required("TURSO_DATABASE_URL"),
   tursoAuthToken: required("TURSO_AUTH_TOKEN"),
   jwtSecret: required("JWT_SECRET"),
+  corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
 };
