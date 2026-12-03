@@ -73,7 +73,7 @@ export async function ensureAccountingPeriod(tx: Transaction, entryDate: string)
   const month = entryDate.slice(0, 7);
   const [year, monthNumber] = month.split("-").map(Number);
   const startDate = `${month}-01`;
-  const endDate = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const endDate = new Date(Date.UTC(year, monthNumber + 1, 0)).toISOString().slice(0, 10);
   const id = `period-${month}`;
   try {
     await tx.execute({
@@ -421,3 +421,4 @@ export async function postShiftExpense(tx: Transaction, input: {
     ],
   });
 }
+
