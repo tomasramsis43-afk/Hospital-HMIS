@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import Login from "./Login";
+import SetupAdmin from "./SetupAdmin";
 import PatientsPage from "./PatientsPage";
 import type { SessionUser } from "../api/client";
 import ReceptionPage from "./ReceptionPage";
@@ -56,6 +57,7 @@ export default function App() {
   const [currentUser,setCurrentUser] = useState<SessionUser | null>(null);
   const t = useMemo(() => copy[language], [language]);
   const isArabic = language === "ar";
+  if (!accessToken && window.location.hash === "#setup") return <SetupAdmin language={language}/>;
   if (!accessToken) return <Login language={language} onSuccess={(token,user)=>{setAccessToken(token);setCurrentUser(user);}}/>;
   const cards = [
     { label: t.visits, value: "—", note: "لا توجد بيانات متصلة", icon: CalendarDays, tone: "blue" },
