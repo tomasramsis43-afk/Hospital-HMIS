@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { datesOverlap, isRuleShapeValid } from "../../shared/commission-policy.js";
@@ -81,6 +81,105 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
     return { id: request.params.id, effectiveTo };
   });
 
+  app.post<{ Body: { invoiceId?: string; reason?: string } }>("/api/commission/waivers", { preHandler: requireAuth }, async (request, reply) => {
+    const actor = actorOf(request);
+    if (!actor.sub || !manageRoles.includes(actor.role)) return reply.code(403).send({ error: "forbidden" });
+    const invoiceId = request.body?.invoiceId, reason = request.body?.reason?.trim();
+    if (!invoiceId || !reason || reason.length < 3) return reply.code(400).send({ error: "invalid_waiver_request" });
+    const tx = await database.transaction("write");
+    try {
+      const found = await tx.execute({
+        sql: `SELECT i.status,i.service_case_id,i.currency_code,i.paid_amount_minor,i.final_amount_minor,ic.provider_id,ic.doctor_share_minor,ic.hospital_share_minor,
+          (SELECT p.id FROM payments p WHERE p.invoice_id=i.id AND p.reversal_waiver_id IS NULL ORDER BY p.collected_at LIMIT 1) AS payment_id,
+          (SELECT COUNT(*) FROM payments p WHERE p.invoice_id=i.id) AS payment_count,
+          (SELECT COUNT(*) FROM doctor_waivers dw WHERE dw.invoice_id=i.id) AS existing_waivers,
+          (SELECT COUNT(*) FROM refund_requests rr WHERE rr.invoice_id=i.id AND rr.status IN ('requested','pending_review','approved','paid')) AS refund_count
+          FROM invoices i JOIN invoice_commissions ic ON ic.invoice_id=i.id WHERE i.id=?`,
+        args: [invoiceId],
+      });
+      if (!found.rows.length) { await tx.rollback(); return reply.code(404).send({ error: "invoice_with_commission_not_found" }); }
+      const row = found.rows[0];
+      if (row.service_case_id) throw new ConflictError("waiver_not_supported_for_service_case");
+      if (row.status !== "paid" || Number(row.payment_count) !== 1 || Number(row.paid_amount_minor) !== Number(row.final_amount_minor)) throw new ConflictError("waiver_requires_fully_paid_single_payment_invoice");
+      if (Number(row.existing_waivers) > 0) throw new ConflictError("waiver_already_exists");
+      if (Number(row.refund_count) > 0) throw new ConflictError("waiver_blocked_by_refund");
+      if (Number(row.doctor_share_minor) <= 0) throw new ConflictError("no_doctor_share_to_waive");
+      const id = randomUUID();
+      await tx.execute({
+        sql: `INSERT INTO doctor_waivers(id,invoice_id,provider_id,original_payment_id,original_amount_minor,waived_minor,hospital_share_minor,currency_code,reason,status,approved_by)
+          VALUES(?,?,?,?,?,?,?,?,?,'approved',?)`,
+        args: [id, invoiceId, row.provider_id, row.payment_id, Number(row.doctor_share_minor) + Number(row.hospital_share_minor), row.doctor_share_minor, row.hospital_share_minor, row.currency_code, reason, actor.sub],
+      });
+      await tx.execute({ sql: auditSql, args: [randomUUID(), actor.sub, "doctor_waiver.approved", "doctor_waiver", id, JSON.stringify({ invoiceId, waivedMinor: Number(row.doctor_share_minor), hospitalShareMinor: Number(row.hospital_share_minor) })] });
+      await tx.commit();
+      return reply.code(201).send({ id, waivedMinor: Number(row.doctor_share_minor), hospitalShareMinor: Number(row.hospital_share_minor), currencyCode: row.currency_code });
+    } catch (error) {
+      await tx.rollback();
+      if (error instanceof ConflictError) return reply.code(409).send({ error: error.message });
+      app.log.error({ err: error }, "Doctor waiver approval failed");
+      return reply.code(500).send({ error: "doctor_waiver_failed" });
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: { method?: string; receiptBookId?: string; idempotencyKey?: string } }>("/api/commission/waivers/:id/execute", { preHandler: requireAuth }, async (request, reply) => {
+    const actor = actorOf(request);
+    if (!actor.sub || !["system_admin", "cashier"].includes(actor.role)) return reply.code(403).send({ error: "forbidden" });
+    const { method, receiptBookId, idempotencyKey } = request.body ?? {};
+    if (!receiptBookId || !["cash", "card", "bank_transfer", "other"].includes(method ?? "") || !idempotencyKey || idempotencyKey.length < 12 || idempotencyKey.length > 128) return reply.code(400).send({ error: "invalid_waiver_execution" });
+    const tx = await database.transaction("write");
+    try {
+      const waiver = await tx.execute({ sql: "SELECT * FROM doctor_waivers WHERE id=?", args: [request.params.id] });
+      if (!waiver.rows.length) { await tx.rollback(); return reply.code(404).send({ error: "waiver_not_found" }); }
+      const w = waiver.rows[0];
+      if (w.status === "executed") {
+        const done = await tx.execute({ sql: "SELECT payment_number FROM payments WHERE id=?", args: [w.replacement_payment_id] });
+        await tx.rollback();
+        return { status: "already_executed", receiptNumber: done.rows[0]?.payment_number ?? null };
+      }
+      const book = await tx.execute({ sql: "SELECT sequence_from,sequence_to,last_used_sequence,assigned_to,status FROM receipt_books WHERE id=?", args: [receiptBookId] });
+      if (!book.rows.length || book.rows[0].status !== "active" || (book.rows[0].assigned_to !== actor.sub && actor.role !== "system_admin")) { await tx.rollback(); return reply.code(403).send({ error: "receipt_book_not_assigned_or_inactive" }); }
+      const last = book.rows[0].last_used_sequence === null ? Number(book.rows[0].sequence_from) - 1 : Number(book.rows[0].last_used_sequence);
+      const receiptSequence = last + 1, payoutSequence = last + 2;
+      if (payoutSequence > Number(book.rows[0].sequence_to)) throw new ConflictError("receipt_book_exhausted");
+      const bookUpdate = await tx.execute({ sql: "UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?", args: [payoutSequence, receiptBookId, last] });
+      if (bookUpdate.rowsAffected !== 1) throw new ConflictError("receipt_book_sequence_conflict");
+
+      const reversed = await tx.execute({ sql: "UPDATE payments SET reversal_waiver_id=? WHERE id=? AND reversal_waiver_id IS NULL", args: [request.params.id, w.original_payment_id] });
+      if (reversed.rowsAffected !== 1) throw new ConflictError("original_receipt_already_reversed");
+      const paymentId = randomUUID(), receiptNumber = `RCT-${Date.now()}-${randomInt(1000, 9999)}`;
+      const hospitalShare = Number(w.hospital_share_minor);
+      if (hospitalShare > 0) {
+        await tx.execute({
+          sql: "INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",
+          args: [paymentId, receiptNumber, w.invoice_id, hospitalShare, w.currency_code, method!, actor.sub, receiptBookId, receiptSequence, idempotencyKey],
+        });
+      }
+      await tx.execute({
+        sql: `UPDATE doctor_waivers SET status='executed',replacement_payment_id=?,payout_method=?,payout_receipt_book_id=?,payout_receipt_sequence=?,executed_by=?,executed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='approved'`,
+        args: [hospitalShare > 0 ? paymentId : String(w.original_payment_id), method!, receiptBookId, payoutSequence, actor.sub, request.params.id],
+      });
+      await tx.execute({ sql: "UPDATE invoices SET paid_amount_minor=? WHERE id=?", args: [hospitalShare, w.invoice_id] });
+      await tx.execute({ sql: auditSql, args: [randomUUID(), actor.sub, "doctor_waiver.executed", "doctor_waiver", request.params.id, JSON.stringify({ invoiceId: w.invoice_id, reversedPaymentId: w.original_payment_id, replacementPaymentId: hospitalShare > 0 ? paymentId : null, returnedToPatientMinor: Number(w.waived_minor), receiptBookId, receiptSequence, payoutSequence })] });
+      await tx.commit();
+      return reply.code(201).send({ status: "executed", receiptNumber: hospitalShare > 0 ? receiptNumber : null, replacementAmountMinor: hospitalShare, returnedToPatientMinor: Number(w.waived_minor), currencyCode: w.currency_code });
+    } catch (error) {
+      await tx.rollback();
+      if (error instanceof ConflictError) return reply.code(409).send({ error: error.message });
+      app.log.error({ err: error }, "Doctor waiver execution failed");
+      return reply.code(500).send({ error: "doctor_waiver_execution_failed" });
+    }
+  });
+
+  app.get("/api/commission/waivers", { preHandler: requireAuth }, async (request, reply) => {
+    const actor = actorOf(request);
+    if (!actor.sub || ![...viewRoles, "cashier"].includes(actor.role)) return reply.code(403).send({ error: "forbidden" });
+    const result = await database.execute(`SELECT w.id,w.status,w.waived_minor,w.hospital_share_minor,w.original_amount_minor,w.currency_code,w.reason,w.created_at,w.executed_at,
+      i.invoice_number,pr.display_name AS provider_name,op.payment_number AS reversed_receipt,np.payment_number AS replacement_receipt
+      FROM doctor_waivers w JOIN invoices i ON i.id=w.invoice_id JOIN providers pr ON pr.id=w.provider_id JOIN payments op ON op.id=w.original_payment_id LEFT JOIN payments np ON np.id=w.replacement_payment_id AND np.id<>w.original_payment_id
+      ORDER BY w.created_at DESC LIMIT 200`);
+    return { items: result.rows };
+  });
+
   app.get<{ Querystring: { from?: string; to?: string; providerId?: string } }>("/api/reports/doctor-entitlements", { preHandler: requireAuth }, async (request, reply) => {
     const actor = actorOf(request);
     if (!actor.sub || !viewRoles.includes(actor.role)) return reply.code(403).send({ error: "forbidden" });
@@ -88,13 +187,15 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
     if ((from && !dateFormat.test(from)) || (to && !dateFormat.test(to))) return reply.code(400).send({ error: "invalid_report_filters" });
     const result = await database.execute({
       sql: `SELECT pr.id AS provider_id,pr.display_name AS provider_name,COUNT(*) AS invoices,
-        SUM(ic.basis_amount_minor) AS basis_minor,SUM(ic.doctor_share_minor) AS doctor_minor,SUM(ic.hospital_share_minor) AS hospital_minor
+        SUM(ic.basis_amount_minor-COALESCE(w.waived_minor,0)) AS basis_minor,SUM(ic.doctor_share_minor-COALESCE(w.waived_minor,0)) AS doctor_minor,SUM(ic.hospital_share_minor) AS hospital_minor,
+        COALESCE(SUM(w.waived_minor),0) AS waived_minor
         FROM invoice_commissions ic JOIN providers pr ON pr.id=ic.provider_id JOIN invoices i ON i.id=ic.invoice_id
+        LEFT JOIN doctor_waivers w ON w.invoice_id=ic.invoice_id AND w.status='executed'
         WHERE i.status IN ('paid','partially_refunded') AND (?='' OR date(i.created_at)>=?) AND (?='' OR date(i.created_at)<=?) AND (?='' OR ic.provider_id=?)
         GROUP BY pr.id,pr.display_name ORDER BY pr.display_name`,
       args: [from, from, to, to, providerId, providerId],
     });
     await database.execute({ sql: auditSql, args: [randomUUID(), actor.sub, "report.doctor_entitlements_viewed", "report", actor.sub, JSON.stringify({ from, to, providerId })] });
-    return { items: result.rows.map(row => ({ providerId: row.provider_id, providerName: row.provider_name, invoices: Number(row.invoices), basisMinor: Number(row.basis_minor), doctorMinor: Number(row.doctor_minor), hospitalMinor: Number(row.hospital_minor) })) };
+    return { items: result.rows.map(row => ({ providerId: row.provider_id, providerName: row.provider_name, invoices: Number(row.invoices), basisMinor: Number(row.basis_minor), doctorMinor: Number(row.doctor_minor), hospitalMinor: Number(row.hospital_minor), waivedMinor: Number(row.waived_minor) })) };
   });
 }

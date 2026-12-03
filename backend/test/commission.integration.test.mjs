@@ -110,3 +110,60 @@ test("installment cases freeze the entitlement on the case invoice", async () =>
   assert.equal(Number(row.doctor_share_minor) + Number(row.hospital_share_minor), price);
   assert.equal(Number(row.basis_amount_minor), price);
 });
+
+test("doctor waiver reverses the receipt, issues a hospital-share receipt and returns the doctor share", async () => {
+  const cashier = (await call("GET", "/api/admin/users", tokens.admin)).body.items.find(u => u.username === "cash1");
+  const book = await call("POST", "/api/admin/receipt-books", tokens.admin, { bookCode: "W-1", sequenceFrom: 1, sequenceTo: 50, assignedTo: cashier.id });
+  assert.equal(book.status, 201);
+  const ruleId = (await call("GET", "/api/commission/rules", tokens.finance)).body.items.find(r => r.kind === "fixed" && !r.effective_to && !r.service_id).id;
+  assert.ok(ruleId);
+  const visit = await newVisit();
+  const invoiceId = visit.invoice.id;
+  const share = await snapshot(invoiceId);
+  const doctor = Number(share.doctor_share_minor), hospital = Number(share.hospital_share_minor);
+  assert.ok(doctor > 0);
+
+  const early = await call("POST", "/api/commission/waivers", tokens.finance, { invoiceId, reason: "doctor waives share" });
+  assert.equal(early.status, 409, "unpaid invoice cannot be waived");
+
+  const pay = await call("POST", "/api/cashier/payments", tokens.cashier, { invoiceId, amountMinor: price, method: "cash", receiptBookId: book.body.id, idempotencyKey: "waiver-pay-key-0001" });
+  assert.equal(pay.status, 201);
+
+  assert.equal((await call("POST", "/api/commission/waivers", tokens.reception, { invoiceId, reason: "x y z" })).status, 403);
+  assert.equal((await call("POST", "/api/commission/waivers", tokens.finance, { invoiceId, reason: "" })).status, 400);
+  const approved = await call("POST", "/api/commission/waivers", tokens.finance, { invoiceId, reason: "doctor waives share" });
+  assert.equal(approved.status, 201);
+  assert.equal(approved.body.waivedMinor, doctor);
+  assert.equal(approved.body.hospitalShareMinor, hospital);
+  assert.equal((await call("POST", "/api/commission/waivers", tokens.finance, { invoiceId, reason: "again please" })).status, 409);
+
+  const exec = { method: "cash", receiptBookId: book.body.id, idempotencyKey: "waiver-exec-key-0001" };
+  assert.equal((await call("POST", `/api/commission/waivers/${approved.body.id}/execute`, tokens.finance, exec)).status, 403);
+  const done = await call("POST", `/api/commission/waivers/${approved.body.id}/execute`, tokens.cashier, exec);
+  assert.equal(done.status, 201);
+  assert.equal(done.body.replacementAmountMinor, hospital);
+  assert.equal(done.body.returnedToPatientMinor, doctor);
+  assert.equal((await call("POST", `/api/commission/waivers/${approved.body.id}/execute`, tokens.cashier, exec)).body.status, "already_executed");
+
+  const payments = (await database.execute({ sql: "SELECT amount_minor,reversal_waiver_id FROM payments WHERE invoice_id=? ORDER BY collected_at,rowid", args: [invoiceId] })).rows;
+  assert.equal(payments.length, 2);
+  assert.equal(payments[0].reversal_waiver_id, approved.body.id);
+  assert.equal(Number(payments[1].amount_minor), hospital);
+  const invoice = (await database.execute({ sql: "SELECT paid_amount_minor,final_amount_minor,status FROM invoices WHERE id=?", args: [invoiceId] })).rows[0];
+  assert.equal(Number(invoice.paid_amount_minor), hospital);
+  assert.equal(Number(invoice.final_amount_minor), price);
+  assert.equal(invoice.status, "paid");
+
+  const report = (await call("GET", "/api/reports/doctor-entitlements", tokens.finance)).body.items.find(i => i.providerId === ids.provider);
+  assert.ok(report.waivedMinor >= doctor);
+
+  const refund = await call("POST", "/api/refunds/requests", tokens.reception, { invoiceId, paymentId: (await database.execute({ sql: "SELECT id FROM payments WHERE reversal_waiver_id=?", args: [approved.body.id] })).rows[0].id, amountMinor: 100, reason: "try reversed" });
+  assert.equal(refund.status, 409);
+  assert.equal(refund.body.error, "payment_reversed_by_doctor_waiver");
+
+  await assert.rejects(database.execute({ sql: "UPDATE doctor_waivers SET waived_minor=1 WHERE id=?", args: [approved.body.id] }), /executed once/);
+  await assert.rejects(database.execute({ sql: "DELETE FROM doctor_waivers WHERE id=?", args: [approved.body.id] }), /cannot be deleted/);
+
+  const listed = (await call("GET", "/api/commission/waivers", tokens.finance)).body.items;
+  assert.equal(listed.find(i => i.id === approved.body.id).status, "executed");
+});
