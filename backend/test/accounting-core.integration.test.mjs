@@ -36,7 +36,7 @@ test("seeded chart: group accounts are not postable and codes are unique", async
   assert.equal(Number(groups.rows[0].n), 5);
   const postable = await run("SELECT COUNT(*) AS n FROM accounting_accounts WHERE is_postable=1");
   assert.ok(Number(postable.rows[0].n) > 25);
-  await rejects("INSERT INTO accounting_accounts(id,code,name_ar,name_en,type) VALUES('x','1110','x','x','asset')", [], /UNIQUE/);
+  await rejects("INSERT INTO accounting_accounts(id,code,name_ar,name_en,type) VALUES('x','1110','x','x','asset')", [], /UNIQUE/i);
 });
 
 test("periods cannot overlap and a closed period is frozen", async () => {
@@ -57,9 +57,9 @@ test("an unbalanced or single-line entry cannot be posted", async () => {
 
 test("a line cannot carry both debit and credit, or negative amounts", async () => {
   const id = await draft("p-2026-01", "2026-01-10", []);
-  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad1',?,1,'acc-1110',5,5)", [id], /CHECK/);
-  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad2',?,1,'acc-1110',-5,0)", [id], /CHECK/);
-  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad3',?,1,'acc-1110',0,0)", [id], /CHECK/);
+  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad1',?,1,'acc-1110',5,5)", [id], /CHECK/i);
+  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad2',?,1,'acc-1110',-5,0)", [id], /CHECK/i);
+  await rejects("INSERT INTO journal_lines(id,entry_id,line_number,account_id,debit_minor,credit_minor) VALUES('bad3',?,1,'acc-1110',0,0)", [id], /CHECK/i);
 });
 
 test("group, inactive accounts and closed periods block posting", async () => {
@@ -88,7 +88,7 @@ test("a balanced entry posts, then lines and header are immutable and undeletabl
 
 test("duplicate automatic posting for the same business event is rejected", async () => {
   await draft("p-2026-01", "2026-01-20", [["acc-1110", 100, 0], ["acc-4110", 0, 100]], ["payment", "pay-1"]);
-  await assert.rejects(() => draft("p-2026-01", "2026-01-20", [["acc-1110", 100, 0], ["acc-4110", 0, 100]], ["payment", "pay-1"]), /UNIQUE/);
+  await assert.rejects(() => draft("p-2026-01", "2026-01-20", [["acc-1110", 100, 0], ["acc-4110", 0, 100]], ["payment", "pay-1"]), /UNIQUE/i);
 });
 
 test("correction by reversal: original becomes reversed, and it can only be reversed once", async () => {
@@ -99,7 +99,7 @@ test("correction by reversal: original becomes reversed, and it can only be reve
   await post(reversal);
   await run("UPDATE journal_entries SET status='reversed' WHERE id=?", [original]);
   const second = await draft("p-2026-01", "2026-01-27", [["acc-4120", 400, 0], ["acc-1110", 0, 400]]);
-  await rejects("UPDATE journal_entries SET reverses_entry_id=? WHERE id=?", [original, second], /UNIQUE/);
+  await rejects("UPDATE journal_entries SET reverses_entry_id=? WHERE id=?", [original, second], /UNIQUE/i);
   await rejects("UPDATE journal_entries SET status='posted' WHERE id=?", [original], /immutable/);
 });
 
@@ -109,3 +109,5 @@ test("trial balance of all posted entries is balanced", async () => {
   assert.ok(Number(totals.rows[0].d) > 0);
   assert.equal(Number(totals.rows[0].d), Number(totals.rows[0].c));
 });
+
+
