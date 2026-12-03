@@ -1,12 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createTestDatabase } from "./support/db.mjs";
 
-const dir = await mkdtemp(join(tmpdir(), "hmis-commission-"));
-process.env.TURSO_DATABASE_URL = `file:${join(dir, "test.db")}`;
-process.env.TURSO_AUTH_TOKEN = "test-token";
+const testDb = await createTestDatabase();
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-bytes";
 process.env.BOOTSTRAP_ADMIN_TOKEN = "bootstrap-token-for-tests";
 
@@ -40,11 +36,13 @@ before(async () => {
   ids.provider = (await call("POST", "/api/admin/providers", tokens.admin, { staffCode: "D-9", displayName: "Dr Rule", clinicId: ids.clinic })).body.id;
   ids.service = (await call("POST", "/api/admin/services", tokens.admin, { code: "CONS", nameAr: "كشف", nameEn: "Consultation", priceMinor: price, currencyCode: "EGP", effectiveFrom: "2026-01-01" })).body.id;
   ids.patient = (await call("POST", "/api/patients", tokens.reception, { fullName: "Rule Patient", phone: "0111111111" })).body.id;
+  const shift = await call("POST", "/api/cashier/shifts/open", tokens.cashier, { openingFloatMinor: 0, currencyCode: "EGP" });
+  assert.equal(shift.status, 201);
 });
 
 after(async () => {
-  await app.close();
-  await rm(dir, { recursive: true, force: true });
+  await app?.close();
+  await testDb.cleanup(database);
 });
 
 test("a visit without any rule gives the hospital the full amount", async () => {
@@ -145,7 +143,7 @@ test("doctor waiver reverses the receipt, issues a hospital-share receipt and re
   assert.equal(done.body.returnedToPatientMinor, doctor);
   assert.equal((await call("POST", `/api/commission/waivers/${approved.body.id}/execute`, tokens.cashier, exec)).body.status, "already_executed");
 
-  const payments = (await database.execute({ sql: "SELECT amount_minor,reversal_waiver_id FROM payments WHERE invoice_id=? ORDER BY collected_at,rowid", args: [invoiceId] })).rows;
+  const payments = (await database.execute({ sql: "SELECT amount_minor,reversal_waiver_id FROM payments WHERE invoice_id=? ORDER BY seq", args: [invoiceId] })).rows;
   assert.equal(payments.length, 2);
   assert.equal(payments[0].reversal_waiver_id, approved.body.id);
   assert.equal(Number(payments[1].amount_minor), hospital);

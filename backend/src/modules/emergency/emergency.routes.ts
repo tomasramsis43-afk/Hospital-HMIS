@@ -41,7 +41,7 @@ export async function registerEmergencyRoutes(app:FastifyInstance):Promise<void>
       if(!encounter.rows.length){await tx.rollback();return reply.code(404).send({error:"emergency_encounter_not_found"});}
       if(["discharged","transferred"].includes(String(encounter.rows[0].status))){await tx.rollback();return reply.code(409).send({error:"encounter_closed"});}
       await tx.execute({sql:"INSERT INTO triage_assessments(id,emergency_encounter_id,triage_category_id,recorded_by,presenting_symptoms,vital_signs_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),request.params.id,triageCategoryId,actor.sub,presentingSymptoms.trim(),vitalsJson]});
-      await tx.execute({sql:"UPDATE emergency_encounters SET triage_category_id=?,triaged_by=?,triaged_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),status=CASE WHEN status='registered' THEN 'triaged' ELSE status END WHERE id=?",args:[triageCategoryId,actor.sub,request.params.id]});
+      await tx.execute({sql:"UPDATE emergency_encounters SET triage_category_id=?,triaged_by=?,triaged_at=hmis_now(),status=CASE WHEN status='registered' THEN 'triaged' ELSE status END WHERE id=?",args:[triageCategoryId,actor.sub,request.params.id]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"emergency.triaged","emergency_encounter",request.params.id,JSON.stringify({triageCategoryId})]});
       await tx.commit();
       return {status:"triaged"};

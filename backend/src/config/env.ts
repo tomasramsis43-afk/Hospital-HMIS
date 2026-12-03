@@ -13,13 +13,18 @@ if (Buffer.byteLength(jwtSecret, "utf8") < 32) throw new Error("JWT_SECRET must 
 const hospitalTimezone = process.env.HOSPITAL_TIMEZONE?.trim() || "Africa/Cairo";
 assertValidTimeZone(hospitalTimezone);
 
+const databaseSchema = process.env.DATABASE_SCHEMA?.trim() || undefined;
+if (databaseSchema && !/^[a-z_][a-z0-9_]*$/.test(databaseSchema)) {
+  throw new Error("DATABASE_SCHEMA must be a lowercase SQL identifier (letters, digits, underscore)");
+}
+
 export const env = {
   hospitalTimezone,
   nodeEnv: process.env.NODE_ENV ?? "development",
   host: process.env.HOST ?? "0.0.0.0",
   port: Number(process.env.PORT ?? 8080),
-  tursoUrl: required("TURSO_DATABASE_URL"),
-  tursoAuthToken: required("TURSO_AUTH_TOKEN"),
+  databaseUrl: required("DATABASE_URL"),
+  databaseSchema,
   jwtSecret,
   corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
 };

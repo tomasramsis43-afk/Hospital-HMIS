@@ -1,18 +1,21 @@
 import type { FastifyInstance } from "fastify";
-import type { Row } from "@libsql/client";
+import type { Row } from "../../infrastructure/database/client.js";
 import { randomUUID } from "node:crypto";
 import { newReceiptNumber } from "../../shared/receipt-number.js";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { ConflictError } from "../../shared/errors.js";
 import { remainingMinor } from "../../shared/service-case-policy.js";
+import { postPaymentCollected } from "../accounting/accounting.service.js";
+import { env } from "../../config/env.js";
+import { hospitalDate } from "../../shared/hospital-time.js";
 
 type PaymentBody={invoiceId?:string;amountMinor?:number;method?:"cash"|"card"|"bank_transfer"|"other";receiptBookId?:string;idempotencyKey?:string};
 const paymentMethods=["cash","card","bank_transfer","other"];
 const receiptSelect=`SELECT pay.payment_number,pay.amount_minor,pay.currency_code,pay.method,pay.collected_at,
   p.full_name AS patient_name,p.mrn,v.visit_number,v.queue_number,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name,
   i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor,i.id AS invoice_id,sc.case_number,
-  (SELECT COALESCE(SUM(p2.amount_minor),0) FROM payments p2 WHERE p2.invoice_id=pay.invoice_id AND p2.rowid<=pay.rowid) AS paid_to_date_minor
+  (SELECT COALESCE(SUM(p2.amount_minor),0) FROM payments p2 WHERE p2.invoice_id=pay.invoice_id AND p2.seq<=pay.seq) AS paid_to_date_minor
   FROM payments pay JOIN invoices i ON i.id=pay.invoice_id JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id
   JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id
   LEFT JOIN service_cases sc ON sc.id=i.service_case_id`;
@@ -48,13 +51,19 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
         await tx.rollback();
         return patientReceipt(details.rows[0]);
       }
-      const invoice=await tx.execute({sql:"SELECT id,visit_id,final_amount_minor,paid_amount_minor,currency_code,status,service_case_id FROM invoices WHERE id=?",args:[invoiceId]});
+      const invoice=await tx.execute({sql:`SELECT i.id,i.visit_id,i.final_amount_minor,i.paid_amount_minor,i.currency_code,i.status,i.service_case_id,
+        (SELECT s.code FROM visits v JOIN service_catalog s ON s.id=v.service_id WHERE v.id=i.visit_id) AS service_code
+        FROM invoices i WHERE i.id=?`,args:[invoiceId]});
       if(!invoice.rows.length){await tx.rollback();return reply.code(404).send({error:"invoice_not_found"});}
       const row=invoice.rows[0];
       const finalMinor=Number(row.final_amount_minor);
       const outstanding=remainingMinor(finalMinor,Number(row.paid_amount_minor));
       const isCase=row.service_case_id!==null;
       if(row.status!=="pending" || finalMinor<=0){await tx.rollback();return reply.code(409).send({error:"invoice_not_payable_or_amount_mismatch"});}
+      const shift=await tx.execute({sql:"SELECT id,currency_code FROM cashier_shifts WHERE cashier_user_id=? AND status='open' LIMIT 1",args:[actor.sub]});
+      if(!shift.rows.length){await tx.rollback();return reply.code(409).send({error:"open_cashier_shift_required"});}
+      const shiftId=String(shift.rows[0].id);
+      if(String(shift.rows[0].currency_code)!==String(row.currency_code)){await tx.rollback();return reply.code(409).send({error:"shift_currency_mismatch"});}
       if(isCase ? amountMinor>outstanding : amountMinor!==finalMinor){
         await tx.rollback();
         return reply.code(409).send({error:isCase?"amount_exceeds_remaining_balance":"invoice_not_payable_or_amount_mismatch",remainingMinor:outstanding});
@@ -68,7 +77,7 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
       if(bookUpdate.rowsAffected!==1) throw new ConflictError("receipt_book_sequence_conflict");
       const paymentId=randomUUID();
       const receiptNumber=newReceiptNumber();
-      await tx.execute({sql:"INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[paymentId,receiptNumber,invoiceId,amountMinor,row.currency_code,method!,actor.sub,receiptBookId,next,idempotencyKey]});
+      await tx.execute({sql:"INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key,cashier_shift_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",args:[paymentId,receiptNumber,invoiceId,amountMinor,row.currency_code,method!,actor.sub,receiptBookId,next,idempotencyKey,shiftId]});
       const invoiceUpdate=await tx.execute({sql:`UPDATE invoices SET paid_amount_minor=paid_amount_minor+?,
         status=CASE WHEN paid_amount_minor+?=final_amount_minor THEN 'paid' ELSE 'pending' END
         WHERE id=? AND status='pending' AND paid_amount_minor+?<=final_amount_minor`,args:[amountMinor,amountMinor,invoiceId,amountMinor]});
@@ -81,7 +90,8 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
         const visitUpdate=await tx.execute({sql:"UPDATE visits SET status='paid_waiting' WHERE id=? AND status='awaiting_payment'",args:[row.visit_id]});
         if(visitUpdate.rowsAffected!==1) throw new ConflictError("visit_state_transition_conflict");
       }
-      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"payment.collected","payment",paymentId,JSON.stringify({invoiceId,amountMinor,method,receiptBookId,physicalReceiptSequence:next,serviceCaseId:row.service_case_id})]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"payment.collected","payment",paymentId,JSON.stringify({invoiceId,amountMinor,method,receiptBookId,physicalReceiptSequence:next,serviceCaseId:row.service_case_id,cashierShiftId:shiftId})]});
+      await postPaymentCollected(tx,{paymentId,invoiceId,amountMinor,method:method!,currencyCode:String(row.currency_code),entryDate:hospitalDate(env.hospitalTimezone),createdBy:actor.sub,serviceCode:row.service_code===null?null:String(row.service_code),isServiceCase:isCase});
       const saved=await tx.execute({sql:receiptSelect+" WHERE pay.id=?",args:[paymentId]});
       await tx.commit();
       return reply.code(201).send(patientReceipt(saved.rows[0]));

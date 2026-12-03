@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS doctor_waivers (
   payout_receipt_sequence INTEGER,
   executed_by TEXT,
   executed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK (waived_minor + hospital_share_minor = original_amount_minor),
   CHECK ((status='approved' AND replacement_payment_id IS NULL AND executed_at IS NULL)
       OR (status='executed' AND replacement_payment_id IS NOT NULL AND executed_at IS NOT NULL AND executed_by IS NOT NULL
@@ -27,12 +27,22 @@ CREATE TABLE IF NOT EXISTS doctor_waivers (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_waiver_payout_sequence ON doctor_waivers(payout_receipt_book_id,payout_receipt_sequence) WHERE payout_receipt_book_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_waivers_provider ON doctor_waivers(provider_id);
 
-CREATE TRIGGER IF NOT EXISTS doctor_waivers_no_delete
-BEFORE DELETE ON doctor_waivers BEGIN SELECT RAISE(ABORT,'doctor waivers cannot be deleted'); END;
-CREATE TRIGGER IF NOT EXISTS doctor_waivers_execute_once
-BEFORE UPDATE ON doctor_waivers
-WHEN OLD.status='executed'
-  OR NEW.invoice_id IS NOT OLD.invoice_id OR NEW.provider_id IS NOT OLD.provider_id OR NEW.original_payment_id IS NOT OLD.original_payment_id
-  OR NEW.original_amount_minor IS NOT OLD.original_amount_minor OR NEW.waived_minor IS NOT OLD.waived_minor
-  OR NEW.hospital_share_minor IS NOT OLD.hospital_share_minor OR NEW.approved_by IS NOT OLD.approved_by OR NEW.reason IS NOT OLD.reason
-BEGIN SELECT RAISE(ABORT,'doctor waivers can only be executed once'); END;
+CREATE OR REPLACE FUNCTION doctor_waivers_no_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'doctor waivers cannot be deleted';
+END;
+$$;
+CREATE TRIGGER doctor_waivers_no_delete BEFORE DELETE ON doctor_waivers FOR EACH ROW EXECUTE FUNCTION doctor_waivers_no_delete_fn();
+
+CREATE OR REPLACE FUNCTION doctor_waivers_execute_once_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status='executed'
+     OR NEW.invoice_id IS DISTINCT FROM OLD.invoice_id OR NEW.provider_id IS DISTINCT FROM OLD.provider_id OR NEW.original_payment_id IS DISTINCT FROM OLD.original_payment_id
+     OR NEW.original_amount_minor IS DISTINCT FROM OLD.original_amount_minor OR NEW.waived_minor IS DISTINCT FROM OLD.waived_minor
+     OR NEW.hospital_share_minor IS DISTINCT FROM OLD.hospital_share_minor OR NEW.approved_by IS DISTINCT FROM OLD.approved_by OR NEW.reason IS DISTINCT FROM OLD.reason THEN
+    RAISE EXCEPTION 'doctor waivers can only be executed once';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER doctor_waivers_execute_once BEFORE UPDATE ON doctor_waivers FOR EACH ROW EXECUTE FUNCTION doctor_waivers_execute_once_fn();

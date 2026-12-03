@@ -88,3 +88,30 @@ The frontend includes Arabic/English A4 print templates for outpatient consultat
 - Movement posting runs in a libSQL write transaction. Each movement line produces immutable ledger entries; database triggers update balances and reject any operation that would make a warehouse/item balance negative. Transfer postings debit the source and credit the destination in the same transaction.
 - Medicines are intentionally excluded: medication lots and dispensing remain in the pharmacy module.
 - Current scope does not yet include purchase orders, supplier invoices, costing/valuation, barcode workflows, batch/serial tracking for equipment, or physical count sheets with dual approval.
+
+## Cashier shifts (migration 0020)
+- `GET /api/cashier/shifts/current` returns the caller's open shift and live totals.
+- `POST /api/cashier/shifts/open` accepts an opening float and currency. A partial unique index enforces one open shift per cashier.
+- `POST /api/cashier/shifts/:id/expenses` records a positive cash expense with a reason; each expense posts to the general ledger.
+- `POST /api/cashier/shifts/:id/close` accepts the counted cash, computes expected cash from collected cash, cash refunds, shift expenses and waiver cash returned, and stores the variance.
+- `POST /api/cashier/shifts/:id/approve` is restricted to finance/system administration/medical director and requires an approver other than the cashier.
+- Cashier payments, refund payouts and doctor-waiver execution now return `409 open_cashier_shift_required` when the cashier has no open shift.
+
+## Patient identity and duplicates (migration 0021)
+- `POST /api/patients` accepts `nationalId`, `address`, `emergencyContactName` and `emergencyContactPhone`. National IDs are stored as a keyed HMAC hash, never as plain text.
+- Registration returns `409 possible_duplicate_patient` with candidate matches unless `confirmDuplicate: true` is sent.
+- `POST /api/patients/duplicates` checks by national ID, normalized phone, or exact name plus date of birth.
+- `GET /api/patients/:id` returns the demographic profile plus any records merged into it.
+- `PATCH /api/patients/:id` updates demographics with an audit event. Merged records are read-only.
+- `POST /api/patients/:id/merge` requires `system_admin` or `medical_records`, an explicit `confirm: true`, and a reason. It reassigns visits, emergency encounters, medical documents, diagnostic orders, prescriptions, admissions and service cases in one transaction, marks the source as merged, and writes a `patient_merges` audit trail.
+
+## Accounting and reports (migration 0019)
+- Journal entries are balanced, use postable accounts in an open period, and are immutable once posted. Corrections use reversal entries only.
+- Automatic postings: invoice commission accrual, cashier payment, refund payout (including proportional reversal of the doctor accrual and a final exact catch-up on full refunds), doctor waiver (three entries), and shift expense. `(source_type, source_id)` is unique so retries cannot double-post.
+- `GET /api/accounting/accounts`, `POST /api/accounting/accounts`, `GET /api/accounting/periods`, `POST /api/accounting/periods`, `POST /api/accounting/periods/:id/close`.
+- `GET /api/accounting/journal`, `POST /api/accounting/journal`, `GET /api/accounting/journal/:id`, `POST /api/accounting/journal/:id/reverse`.
+- Reports: `GET /api/reports/trial-balance`, `/income-statement`, `/balance-sheet`, `/ledger/:accountId`.
+- `GET /api/dashboard/summary` returns today's visits, waiting queue, collections, active patients, pending refunds and recent audited activity.
+
+## Windows test note
+- Integration tests create a temporary libSQL file. The suite closes the database client and removes the directory with `maxRetries`/`retryDelay`, because Windows can briefly hold the file after close.

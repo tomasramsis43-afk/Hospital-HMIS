@@ -1,9 +1,8 @@
 -- Inpatient ward, room, bed and admission lifecycle.
-PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS inpatient_wards (
  id TEXT PRIMARY KEY NOT NULL, code TEXT NOT NULL UNIQUE, name_ar TEXT NOT NULL, name_en TEXT NOT NULL,
  is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
- created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE TABLE IF NOT EXISTS inpatient_rooms (
  id TEXT PRIMARY KEY NOT NULL, ward_id TEXT NOT NULL REFERENCES inpatient_wards(id),
@@ -20,7 +19,7 @@ CREATE TABLE IF NOT EXISTS inpatient_admissions (
  patient_id TEXT NOT NULL REFERENCES patients(id),
  visit_id TEXT REFERENCES visits(id), emergency_encounter_id TEXT REFERENCES emergency_encounters(id),
  admission_reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'admitted' CHECK(status IN ('admitted','discharged','cancelled')),
- admitted_by TEXT NOT NULL REFERENCES users(id), admitted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ admitted_by TEXT NOT NULL REFERENCES users(id), admitted_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  discharged_by TEXT REFERENCES users(id), discharged_at TEXT, discharge_note TEXT,
  CHECK((status='discharged' AND discharged_at IS NOT NULL AND discharged_by IS NOT NULL) OR status<>'discharged')
 );
@@ -31,26 +30,44 @@ CREATE TABLE IF NOT EXISTS inpatient_bed_assignments (
  id TEXT PRIMARY KEY NOT NULL, admission_id TEXT NOT NULL REFERENCES inpatient_admissions(id),
  bed_id TEXT NOT NULL REFERENCES inpatient_beds(id),
  assigned_by TEXT NOT NULL REFERENCES users(id),
- assigned_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ assigned_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  released_by TEXT REFERENCES users(id), released_at TEXT, release_reason TEXT,
  CHECK((released_at IS NULL AND released_by IS NULL) OR (released_at IS NOT NULL AND released_by IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_assignment_per_bed ON inpatient_bed_assignments(bed_id) WHERE released_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_bed_per_admission ON inpatient_bed_assignments(admission_id) WHERE released_at IS NULL;
-CREATE TRIGGER IF NOT EXISTS inpatient_assignment_requires_available_bed
-BEFORE INSERT ON inpatient_bed_assignments
-WHEN (SELECT status FROM inpatient_beds WHERE id=NEW.bed_id) <> 'available'
-BEGIN SELECT RAISE(ABORT,'bed_not_available'); END;
-CREATE TRIGGER IF NOT EXISTS inpatient_assignment_requires_active_admission
-BEFORE INSERT ON inpatient_bed_assignments
-WHEN (SELECT status FROM inpatient_admissions WHERE id=NEW.admission_id) <> 'admitted'
-BEGIN SELECT RAISE(ABORT,'admission_not_active'); END;
-CREATE TRIGGER IF NOT EXISTS inpatient_assignments_no_delete
-BEFORE DELETE ON inpatient_bed_assignments BEGIN SELECT RAISE(ABORT,'bed_assignments_are_append_only'); END;
+
+CREATE OR REPLACE FUNCTION inpatient_assignment_requires_available_bed_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT status FROM inpatient_beds WHERE id=NEW.bed_id) IS DISTINCT FROM 'available' THEN
+    RAISE EXCEPTION 'bed_not_available';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER inpatient_assignment_requires_available_bed BEFORE INSERT ON inpatient_bed_assignments FOR EACH ROW EXECUTE FUNCTION inpatient_assignment_requires_available_bed_fn();
+
+CREATE OR REPLACE FUNCTION inpatient_assignment_requires_active_admission_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT status FROM inpatient_admissions WHERE id=NEW.admission_id) IS DISTINCT FROM 'admitted' THEN
+    RAISE EXCEPTION 'admission_not_active';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER inpatient_assignment_requires_active_admission BEFORE INSERT ON inpatient_bed_assignments FOR EACH ROW EXECUTE FUNCTION inpatient_assignment_requires_active_admission_fn();
+
+CREATE OR REPLACE FUNCTION inpatient_assignments_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'bed_assignments_are_append_only';
+END;
+$$;
+CREATE TRIGGER inpatient_assignments_no_delete BEFORE DELETE ON inpatient_bed_assignments FOR EACH ROW EXECUTE FUNCTION inpatient_assignments_append_only();
+
 CREATE TABLE IF NOT EXISTS inpatient_transfers (
  id TEXT PRIMARY KEY NOT NULL, admission_id TEXT NOT NULL REFERENCES inpatient_admissions(id),
  from_bed_id TEXT NOT NULL REFERENCES inpatient_beds(id), to_bed_id TEXT NOT NULL REFERENCES inpatient_beds(id),
- transferred_by TEXT NOT NULL REFERENCES users(id), transferred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ transferred_by TEXT NOT NULL REFERENCES users(id), transferred_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
  reason TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_inpatient_transfer_admission ON inpatient_transfers(admission_id,transferred_at);

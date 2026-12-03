@@ -3,6 +3,9 @@ import { randomInt, randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { calculateRefundableBalance } from "../../shared/refund-policy.js";
+import { postRefundPaid, postRefundCommissionReversal } from "../accounting/accounting.service.js";
+import { env } from "../../config/env.js";
+import { hospitalDate } from "../../shared/hospital-time.js";
 
 type RequestBody={invoiceId?:string;paymentId?:string;amountMinor?:number;reason?:string};
 type ApprovalBody={decision?:"approved"|"rejected";note?:string};
@@ -73,8 +76,14 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
     try{
       const duplicate=await tx.execute({sql:"SELECT id FROM refund_payments WHERE idempotency_key=?",args:[idempotencyKey]});
       if(duplicate.rows.length){await tx.rollback();return {status:"already_processed",refundPaymentId:duplicate.rows[0].id};}
-      const refund=await tx.execute({sql:"SELECT id,invoice_id,original_payment_id,approved_amount_minor,status FROM refund_requests WHERE id=?",args:[refundRequestId]});
+      const refund=await tx.execute({sql:`SELECT rr.id,rr.invoice_id,rr.original_payment_id,rr.approved_amount_minor,rr.status,i.currency_code,
+        (SELECT s.code FROM visits v JOIN service_catalog s ON s.id=v.service_id WHERE v.id=i.visit_id) AS service_code
+        FROM refund_requests rr JOIN invoices i ON i.id=rr.invoice_id WHERE rr.id=?`,args:[refundRequestId]});
       if(!refund.rows.length || refund.rows[0].status!=="approved"){await tx.rollback();return reply.code(409).send({error:"refund_not_approved"});}
+      const shift=await tx.execute({sql:"SELECT id,currency_code FROM cashier_shifts WHERE cashier_user_id=? AND status='open' LIMIT 1",args:[actor.sub]});
+      if(!shift.rows.length){await tx.rollback();return reply.code(409).send({error:"open_cashier_shift_required"});}
+      const shiftId=String(shift.rows[0].id);
+      if(String(shift.rows[0].currency_code)!==String(refund.rows[0].currency_code)){await tx.rollback();return reply.code(409).send({error:"shift_currency_mismatch"});}
       const paid=await tx.execute({sql:"SELECT COALESCE(SUM(amount_minor),0) AS total FROM refund_payments WHERE refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=?)",args:[refund.rows[0].original_payment_id]});
       const original=await tx.execute({sql:"SELECT amount_minor FROM payments WHERE id=?",args:[refund.rows[0].original_payment_id]});
       const amount=Number(refund.rows[0].approved_amount_minor);
@@ -86,13 +95,15 @@ export async function registerRefundRoutes(app:FastifyInstance):Promise<void>{
       if(next>Number(book.rows[0].sequence_to)){await tx.rollback();return reply.code(409).send({error:"payout_book_exhausted"});}
       await tx.execute({sql:"UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?",args:[next,receiptBookId,last]});
       const id=randomUUID(), refundNumber=`RFN-${Date.now()}-${randomInt(1000,9999)}`;
-      await tx.execute({sql:"INSERT INTO refund_payments(id,refund_request_id,amount_minor,method,cashier_user_id,idempotency_key,receipt_book_id,physical_receipt_sequence) VALUES(?,?,?,?,?,?,?,?)",args:[id,refundRequestId,amount,method!,actor.sub,idempotencyKey,receiptBookId,next]});
+      await tx.execute({sql:"INSERT INTO refund_payments(id,refund_request_id,amount_minor,method,cashier_user_id,idempotency_key,receipt_book_id,physical_receipt_sequence,cashier_shift_id) VALUES(?,?,?,?,?,?,?,?,?)",args:[id,refundRequestId,amount,method!,actor.sub,idempotencyKey,receiptBookId,next,shiftId]});
       await tx.execute({sql:"UPDATE refund_requests SET status='paid' WHERE id=? AND status='approved'",args:[refundRequestId]});
       const totals=await tx.execute({sql:"SELECT p.amount_minor,COALESCE(SUM(rp.amount_minor),0) AS refunded FROM payments p LEFT JOIN refund_payments rp ON rp.refund_request_id IN (SELECT id FROM refund_requests WHERE original_payment_id=p.id) WHERE p.id=? GROUP BY p.id",args:[refund.rows[0].original_payment_id]});
       const invoiceStatus=Number(totals.rows[0].refunded)>=Number(totals.rows[0].amount_minor)?"refunded":"partially_refunded";
       await tx.execute({sql:"UPDATE invoices SET status=? WHERE id=?",args:[invoiceStatus,refund.rows[0].invoice_id]});
       if(invoiceStatus==="refunded") await tx.execute({sql:"UPDATE visits SET status='cancelled' WHERE id=(SELECT visit_id FROM invoices WHERE id=?) AND status='paid_waiting'",args:[refund.rows[0].invoice_id]});
-      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.paid","refund_payment",id,JSON.stringify({refundRequestId,amountMinor:amount,receiptBookId,physicalReceiptSequence:next})]});
+      await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"refund.paid","refund_payment",id,JSON.stringify({refundRequestId,amountMinor:amount,receiptBookId,physicalReceiptSequence:next,cashierShiftId:shiftId})]});
+      await postRefundPaid(tx,{refundPaymentId:id,amountMinor:amount,method:method!,currencyCode:String(refund.rows[0].currency_code),entryDate:hospitalDate(env.hospitalTimezone),createdBy:actor.sub,serviceCode:refund.rows[0].service_code===null?null:String(refund.rows[0].service_code),isServiceCase:false});
+      await postRefundCommissionReversal(tx,{invoiceId:String(refund.rows[0].invoice_id),refundPaymentId:id,currencyCode:String(refund.rows[0].currency_code),entryDate:hospitalDate(env.hospitalTimezone),createdBy:actor.sub});
       await tx.commit();
       // The patient-facing response omits internal payout book and paper sequence.
       return reply.code(201).send({status:"paid",refundNumber,amountMinor:amount,method,refundedAt:new Date().toISOString()});

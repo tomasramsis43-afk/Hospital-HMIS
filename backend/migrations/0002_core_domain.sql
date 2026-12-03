@@ -1,5 +1,4 @@
--- Core hospital workflow schema. Apply only to a fresh/test database until migration review is complete.
-PRAGMA foreign_keys = ON;
+-- Core hospital workflow schema (PostgreSQL / Neon).
 
 CREATE TABLE IF NOT EXISTS patients (
   id TEXT PRIMARY KEY NOT NULL,
@@ -9,7 +8,7 @@ CREATE TABLE IF NOT EXISTS patients (
   sex TEXT CHECK (sex IN ('female','male','unknown')),
   phone TEXT,
   national_id_hash TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   created_by TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','merged','inactive'))
 );
@@ -51,7 +50,7 @@ CREATE TABLE IF NOT EXISTS visits (
   queue_number TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('awaiting_payment','paid_waiting','in_consultation','completed','cancelled','emergency')),
   created_by TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE INDEX IF NOT EXISTS idx_visits_queue ON visits(clinic_id,status,created_at);
 
@@ -66,7 +65,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   discount_reason TEXT,
   status TEXT NOT NULL CHECK (status IN ('pending','paid','partially_refunded','refunded','void')),
   created_by TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK (discount_amount_minor <= original_amount_minor),
   CHECK (final_amount_minor = original_amount_minor - discount_amount_minor)
 );
@@ -82,8 +81,10 @@ CREATE TABLE IF NOT EXISTS receipt_books (
   CHECK (sequence_from > 0 AND sequence_to >= sequence_from),
   CHECK (last_used_sequence IS NULL OR (last_used_sequence >= sequence_from-1 AND last_used_sequence <= sequence_to))
 );
+
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY NOT NULL,
+  seq BIGSERIAL NOT NULL,
   payment_number TEXT NOT NULL UNIQUE,
   invoice_id TEXT NOT NULL REFERENCES invoices(id),
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
@@ -92,7 +93,7 @@ CREATE TABLE IF NOT EXISTS payments (
   cashier_user_id TEXT NOT NULL,
   receipt_book_id TEXT REFERENCES receipt_books(id),
   physical_receipt_sequence INTEGER,
-  collected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  collected_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   idempotency_key TEXT NOT NULL UNIQUE,
   UNIQUE(receipt_book_id,physical_receipt_sequence),
   CHECK ((receipt_book_id IS NULL AND physical_receipt_sequence IS NULL) OR (receipt_book_id IS NOT NULL AND physical_receipt_sequence IS NOT NULL))
@@ -108,7 +109,7 @@ CREATE TABLE IF NOT EXISTS refund_requests (
   requested_by TEXT NOT NULL,
   approved_by TEXT,
   status TEXT NOT NULL CHECK (status IN ('requested','pending_review','approved','rejected','paid')),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE TABLE IF NOT EXISTS refund_payments (
   id TEXT PRIMARY KEY NOT NULL,
@@ -117,7 +118,7 @@ CREATE TABLE IF NOT EXISTS refund_payments (
   method TEXT NOT NULL,
   cashier_user_id TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
-  refunded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  refunded_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -126,12 +127,16 @@ CREATE TABLE IF NOT EXISTS audit_events (
   action TEXT NOT NULL,
   entity_type TEXT NOT NULL,
   entity_id TEXT NOT NULL,
-  occurred_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  occurred_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   correlation_id TEXT,
   metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_events(entity_type,entity_id,occurred_at);
-CREATE TRIGGER IF NOT EXISTS audit_events_no_update
-BEFORE UPDATE ON audit_events BEGIN SELECT RAISE(ABORT,'audit_events are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
-BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT,'audit_events are append-only'); END;
+
+CREATE OR REPLACE FUNCTION audit_events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'audit_events are append-only';
+END;
+$$;
+CREATE TRIGGER audit_events_no_update BEFORE UPDATE ON audit_events FOR EACH ROW EXECUTE FUNCTION audit_events_append_only();
+CREATE TRIGGER audit_events_no_delete BEFORE DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION audit_events_append_only();

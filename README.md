@@ -9,22 +9,23 @@ This repository is an early engineering foundation, **not a clinically validated
 ## Architecture
 
 - `backend/`: Node.js + TypeScript + Fastify API.
-- Database: Turso Cloud (libSQL), accessed only from the backend using `@libsql/client`.
+- Database: Neon (PostgreSQL), accessed from the backend using `pg` with a libSQL-compatible adapter (`execute`, `batch`, `transaction`, `executeMultiple`).
 - `frontend/`: React + TypeScript + Vite bilingual dashboard shell (Arabic RTL / English LTR).
 - `docs/`: requirements, architecture decisions, workflows, and setup notes.
 
-Turso/libSQL is SQLite-compatible, not PostgreSQL. PostgreSQL drivers, SQL dialect assumptions, and PostgreSQL migrations must not be used for this database.
+PostgreSQL drivers, SQL dialect assumptions, and PostgreSQL migrations are now used. The adapter converts `?` placeholders (libSQL style) to `$1..$n` (PostgreSQL style) on the fly, so domain queries remain unchanged.
 
 ## Local prerequisites
 
 - A currently supported Node.js LTS release.
 - npm.
-- A Turso database URL and a newly generated database auth token.
+- A Neon connection string (PostgreSQL URL with `sslmode=require`).
+- Optionally, a `DATABASE_SCHEMA` name for per-test or per-tenant schema isolation.
 
 ## Backend setup
 
 1. Copy `backend/.env.example` to `backend/.env`.
-2. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` locally. Never commit `.env` or paste tokens into source code/chat.
+2. Set `DATABASE_URL` to the Neon connection string. Never commit `.env` or paste credentials into source code/chat.
 3. Set `JWT_SECRET` (32+ random bytes), `CORS_ORIGIN`, and a one-time `BOOTSTRAP_ADMIN_TOKEN` in the local environment.
 4. From `backend/`, run `npm install`.
 5. Review migrations, then run `npm run migrate` against a disposable test database.
@@ -33,11 +34,11 @@ Turso/libSQL is SQLite-compatible, not PostgreSQL. PostgreSQL drivers, SQL diale
 
 See [API workflow setup](docs/API_WORKFLOWS.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
-See [Turso setup](docs/TURSO_SETUP.md) and [architecture](docs/ARCHITECTURE.md).
+See [Neon setup](docs/Néon_SETUP.md) and [architecture](docs/ARCHITECTURE.md).
 
 ## Safety and security
 
-- The browser must never connect directly to Turso or receive database credentials.
+- The browser must never connect directly to Neon or receive database credentials.
 - Use secrets in the hosting provider for production credentials.
 - A database token was exposed during initial setup; revoke/rotate it before use.
 - No real patient information in development, demos, or automated tests.

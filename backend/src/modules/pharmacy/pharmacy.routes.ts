@@ -33,7 +33,7 @@ export async function registerPharmacyRoutes(app:FastifyInstance):Promise<void>{
  });
  app.get<{Params:{medicationId:string}}>("/api/pharmacy/medications/:medicationId/lots",{preHandler:requireAuth},async(request,reply)=>{
   const actor=request.user as {sub?:string;role?:string};if(!allowed(actor,roles))return reply.code(403).send({error:"pharmacy_access_required"});
-  const result=await database.execute({sql:"SELECT id,lot_number,expiry_date,quantity_available FROM pharmacy_stock_lots WHERE medication_id=? AND quantity_available>0 AND expiry_date>=date('now') ORDER BY expiry_date ASC",args:[request.params.medicationId]});
+  const result=await database.execute({sql:"SELECT id,lot_number,expiry_date,quantity_available FROM pharmacy_stock_lots WHERE medication_id=? AND quantity_available>0 AND expiry_date>=to_char(CURRENT_DATE,'YYYY-MM-DD') ORDER BY expiry_date ASC",args:[request.params.medicationId]});
   return {items:result.rows};
  });
  app.post<{Body:PrescriptionBody}>("/api/pharmacy/prescriptions",{preHandler:requireAuth},async(request,reply)=>{

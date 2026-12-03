@@ -1,4 +1,4 @@
-import type { Transaction } from "@libsql/client";
+import type { Transaction } from "../infrastructure/database/client.js";
 
 export async function allocateQueueNumber(tx: Transaction, clinicId: string, queueDate: string): Promise<string> {
   const result = await tx.execute({

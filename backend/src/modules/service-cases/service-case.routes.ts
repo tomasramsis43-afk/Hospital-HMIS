@@ -7,6 +7,7 @@ import { ConflictError } from "../../shared/errors.js";
 import { hospitalDate } from "../../shared/hospital-time.js";
 import { allocateQueueNumber } from "../../shared/queue.js";
 import { snapshotInvoiceCommission } from "../commission/commission.service.js";
+import { postInvoiceCommissionAccrual } from "../accounting/accounting.service.js";
 import { canTransitionSession, financialState, isSessionStatus, openSessionStatuses, plannedSessionStatuses, remainingMinor } from "../../shared/service-case-policy.js";
 
 type CreateCaseBody = { patientId?: string; clinicId?: string; providerId?: string; serviceId?: string; plannedSessions?: number };
@@ -88,7 +89,8 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
       await tx.execute({ sql: "INSERT INTO service_cases(id,case_number,patient_id,clinic_id,provider_id,service_id,total_amount_minor,currency_code,planned_sessions,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [caseId, caseNumber, patientId, clinicId, providerId, serviceId, total, currency, planned, actor.sub] });
       await tx.execute({ sql: "INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,queue_date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [visitId, visitNumber, patientId, clinicId, providerId, serviceId, queueNumber, queueDate, "awaiting_payment", actor.sub] });
       await tx.execute({ sql: "INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,status,created_by,service_case_id) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [invoiceId, invoiceNumber, visitId, total, 0, total, currency, "pending", actor.sub, caseId] });
-      await snapshotInvoiceCommission(tx, { invoiceId, providerId, serviceId, clinicId, basisMinor: total, onDate: queueDate });
+      const shares = await snapshotInvoiceCommission(tx, { invoiceId, providerId, serviceId, clinicId, basisMinor: total, onDate: queueDate });
+      await postInvoiceCommissionAccrual(tx, { invoiceId, doctorShareMinor: shares.doctorShareMinor, currencyCode: currency, entryDate: queueDate, createdBy: actor.sub });
       await tx.execute({ sql: "INSERT INTO service_case_sessions(id,case_id,session_number,visit_id,status,created_by) VALUES(?,?,?,?,?,?)", args: [sessionId, caseId, 1, visitId, "attended", actor.sub] });
       await tx.execute({ sql: auditSql(), args: [randomUUID(), actor.sub, "service_case.created", "service_case", caseId, JSON.stringify({ caseNumber, invoiceId, totalMinor: total, plannedSessions: planned })] });
       await tx.commit();
@@ -171,7 +173,7 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     const caseNumber = /^\d{1,9}$/.test(q) ? Number(q) : -1;
     const result = await database.execute({
       sql: `${caseSummarySelect}
-        WHERE (?='' OR p.mrn LIKE ? OR p.full_name LIKE ? OR p.phone LIKE ? OR sc.case_number=?)
+        WHERE (?='' OR p.mrn ILIKE ? OR p.full_name ILIKE ? OR p.phone ILIKE ? OR sc.case_number=?)
         AND (?=0 OR i.paid_amount_minor<i.final_amount_minor)
         ORDER BY sc.created_at DESC LIMIT 50`,
       args: [q, `%${q}%`, `%${q}%`, `%${q}%`, caseNumber, request.query.outstandingOnly === "1" ? 1 : 0],
@@ -187,7 +189,7 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     if (!summary.rows.length) return reply.code(404).send({ error: "service_case_not_found" });
     const [sessions, payments] = await Promise.all([
       database.execute({ sql: "SELECT s.id,s.session_number,s.status,v.visit_number,v.queue_number,v.status AS visit_status,v.created_at FROM service_case_sessions s JOIN visits v ON v.id=s.visit_id WHERE s.case_id=? ORDER BY s.session_number", args: [request.params.id] }),
-      database.execute({ sql: "SELECT pay.payment_number,pay.amount_minor,pay.method,pay.collected_at,pay.physical_receipt_sequence FROM payments pay JOIN invoices i ON i.id=pay.invoice_id WHERE i.service_case_id=? ORDER BY pay.rowid", args: [request.params.id] }),
+      database.execute({ sql: "SELECT pay.payment_number,pay.amount_minor,pay.method,pay.collected_at,pay.physical_receipt_sequence FROM payments pay JOIN invoices i ON i.id=pay.invoice_id WHERE i.service_case_id=? ORDER BY pay.seq", args: [request.params.id] }),
     ]);
     await database.execute({ sql: auditSql(), args: [randomUUID(), actor.sub, "service_case.viewed", "service_case", request.params.id, JSON.stringify({})] });
     return { ...caseSummary(summary.rows[0]), sessions: sessions.rows, payments: payments.rows };
@@ -201,8 +203,8 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     const clinicCode = (request.query.clinicCode?.trim() || "DENTAL").toUpperCase();
     if ((from && !dateFormat.test(from)) || (to && !dateFormat.test(to)) || q.length > 100) return reply.code(400).send({ error: "invalid_report_filters" });
     const outstandingFlag = outstandingOnly === "0" ? 0 : 1;
-    const where = `WHERE c.code=? AND (?='' OR date(sc.created_at)>=?) AND (?='' OR date(sc.created_at)<=?) AND (?='' OR sc.provider_id=?)
-      AND (?='' OR p.mrn LIKE ? OR p.full_name LIKE ? OR p.phone LIKE ? OR sc.case_number=?)
+    const where = `WHERE c.code=? AND (?='' OR substr(sc.created_at,1,10)>=?) AND (?='' OR substr(sc.created_at,1,10)<=?) AND (?='' OR sc.provider_id=?)
+      AND (?='' OR p.mrn ILIKE ? OR p.full_name ILIKE ? OR p.phone ILIKE ? OR sc.case_number=?)
       AND (?=0 OR i.paid_amount_minor<i.final_amount_minor)`;
     const args = [clinicCode, from, from, to, to, providerId, providerId, q, `%${q}%`, `%${q}%`, `%${q}%`, /^\d{1,9}$/.test(q) ? Number(q) : -1, outstandingFlag];
     const [rows, totals] = await Promise.all([
