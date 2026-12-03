@@ -18,6 +18,7 @@ import { registerPharmacyRoutes } from "./modules/pharmacy/pharmacy.routes.js";
 import { registerInpatientRoutes } from "./modules/inpatient/inpatient.routes.js";
 import { registerInventoryRoutes } from "./modules/inventory/inventory.routes.js";
 import { registerServiceCaseRoutes } from "./modules/service-cases/service-case.routes.js";
+import { registerCommissionRoutes } from "./modules/commission/commission.routes.js";
 
 export async function buildApp(options: { logger?: boolean } = {}): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? true, bodyLimit: 1_048_576, trustProxy: true });
@@ -39,5 +40,6 @@ export async function buildApp(options: { logger?: boolean } = {}): Promise<Fast
   await registerInpatientRoutes(app);
   await registerInventoryRoutes(app);
   await registerServiceCaseRoutes(app);
+  await registerCommissionRoutes(app);
   return app;
 }

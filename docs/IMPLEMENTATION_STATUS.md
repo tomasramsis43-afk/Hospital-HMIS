@@ -18,6 +18,7 @@
 - General medical-supplies inventory, separate from pharmacy medicines: warehouses, units of measure, item catalogue, reorder thresholds, balances, receiving, department issue, inter-warehouse transfers, supervisor-only positive/negative adjustments, immutable stock ledger, database-enforced non-negative balances, movement history, and audit events. The initial operator role reuses `pharmacy` until a dedicated storekeeper role is designed.
 - Installment services (multi-session dental procedures): fixed service reference number, one invoice per case, sessions with their own statuses, partial payments with an independent receipt each, collection capped at the remaining balance (guarded in SQL and by a database trigger), and the Dental Outstanding Balances report (`/api/reports/dental-outstanding-balances`). Refunds on these cases are blocked until a settlement flow exists.
 - Installment screens ("الخدمات والتقسيط"): service search, new service, session actions, installment collection with receipt, and the outstanding balances report with print and CSV export (cells starting with = + - @ are escaped).
+- Doctor entitlement rules: percent (basis points) or fixed amount, scoped by provider, service, provider+service or clinic, with effective dates. Rules are append-only (a rule can only be ended). The entitlement is computed once when the invoice is created and stored immutably in `invoice_commissions`, so rule changes never alter past invoices. Report: `/api/reports/doctor-entitlements`.
 - Queue numbering resets by the hospital calendar day (`HOSPITAL_TIMEZONE`, default `Africa/Cairo`) instead of UTC.
 - Integration tests run the real API against a temporary libSQL file, including a concurrent-payment test.
 - GitHub Actions CI workflow definition and API workflow/security documentation.
@@ -30,6 +31,7 @@
 - MFA, password reset/recovery, session revocation, granular permission matrix, and stronger authentication monitoring.
 - Duplicate patient matching/merge workflow and configurable MRN format.
 - Supervisor discount approval workflow for discounts above an employee's cap.
+- Doctor waiver flow (reverse receipt, refund, re-collect the hospital share), commission rules screen, doctor entitlement report screen.
 - Settlement and refund flow for installment cases, supervisor-approved over-collection. Installment screens are connected but have not been exercised in a browser against a live backend; only the API is covered by tests.
 - Receipt reprint UI (backend reprint API and audit are present), cashier shift closeout, cash reconciliation, void/damaged/missing paper receipt reporting.
 - Refund request/approval work queue and cashier payout screen are connected; printed payout receipt UI remains.

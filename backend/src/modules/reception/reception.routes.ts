@@ -6,6 +6,7 @@ import { evaluateDiscountPolicy } from "../../shared/discount-policy.js";
 import { env } from "../../config/env.js";
 import { hospitalDate } from "../../shared/hospital-time.js";
 import { allocateQueueNumber } from "../../shared/queue.js";
+import { snapshotInvoiceCommission } from "../commission/commission.service.js";
 
 type CreateVisitBody = {
   patientId?: string; clinicId?: string; providerId?: string; serviceId?: string;
@@ -48,6 +49,7 @@ export async function registerReceptionRoutes(app: FastifyInstance): Promise<voi
       queueNumber=await allocateQueueNumber(tx,clinicId,queueDate);
       await tx.execute({sql:"INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,queue_date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[visitId,visitNumber,patientId,clinicId,providerId,serviceId,queueNumber,queueDate,"awaiting_payment",actor.sub]});
       await tx.execute({sql:"INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,discount_reason,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[invoiceId,invoiceNumber,visitId,price,discount,price-discount,currency,discount?reason:null,"pending",actor.sub]});
+      await snapshotInvoiceCommission(tx,{invoiceId,providerId,serviceId,clinicId,basisMinor:price-discount,onDate:queueDate});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"visit.created","visit",visitId,JSON.stringify({invoiceId,queueNumber,discountAmountMinor:discount})]});
       await tx.commit();
     }catch(error){
