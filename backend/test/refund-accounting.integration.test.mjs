@@ -1,12 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createTestDatabase } from "./support/db.mjs";
 
-const dir = await mkdtemp(join(tmpdir(), "hmis-refund-gl-"));
-process.env.TURSO_DATABASE_URL = `file:${join(dir, "test.db")}`;
-process.env.TURSO_AUTH_TOKEN = "test-token";
+const testDb = await createTestDatabase();
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-bytes";
 process.env.BOOTSTRAP_ADMIN_TOKEN = "bootstrap-token-for-tests";
 
@@ -50,9 +46,8 @@ before(async () => {
 });
 
 after(async () => {
-  await app.close();
-  await database.close();
-  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  await app?.close();
+  await testDb.cleanup(database);
 });
 
 test("a full refund reverses patient revenue and the doctor accrual without unbalancing the ledger", async () => {

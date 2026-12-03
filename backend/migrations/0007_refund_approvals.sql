@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS refund_approvals (
   approval_role TEXT NOT NULL CHECK (approval_role IN ('finance','medical_director','system_admin')),
   decision TEXT NOT NULL CHECK (decision IN ('approved','rejected')),
   note TEXT,
-  decided_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  decided_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   UNIQUE(refund_request_id,approval_role)
 );
 ALTER TABLE refund_payments ADD COLUMN receipt_book_id TEXT REFERENCES receipt_books(id);

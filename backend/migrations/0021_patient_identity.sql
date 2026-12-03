@@ -16,12 +16,15 @@ CREATE TABLE IF NOT EXISTS patient_merges (
   target_patient_id TEXT NOT NULL REFERENCES patients(id),
   reason TEXT NOT NULL,
   merged_by TEXT NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK (source_patient_id <> target_patient_id)
 );
 CREATE INDEX IF NOT EXISTS idx_patient_merges_target ON patient_merges(target_patient_id,created_at);
 
-CREATE TRIGGER IF NOT EXISTS patient_merges_no_update
-BEFORE UPDATE ON patient_merges BEGIN SELECT RAISE(ABORT,'patient merges are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS patient_merges_no_delete
-BEFORE DELETE ON patient_merges BEGIN SELECT RAISE(ABORT,'patient merges are append-only'); END;
+CREATE OR REPLACE FUNCTION patient_merges_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'patient merges are append-only';
+END;
+$$;
+CREATE TRIGGER patient_merges_no_update BEFORE UPDATE ON patient_merges FOR EACH ROW EXECUTE FUNCTION patient_merges_append_only();
+CREATE TRIGGER patient_merges_no_delete BEFORE DELETE ON patient_merges FOR EACH ROW EXECUTE FUNCTION patient_merges_append_only();

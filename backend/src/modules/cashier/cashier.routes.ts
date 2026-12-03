@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { Row } from "@libsql/client";
+import type { Row } from "../../infrastructure/database/client.js";
 import { randomUUID } from "node:crypto";
 import { newReceiptNumber } from "../../shared/receipt-number.js";
 import { database } from "../../infrastructure/database/client.js";
@@ -15,7 +15,7 @@ const paymentMethods=["cash","card","bank_transfer","other"];
 const receiptSelect=`SELECT pay.payment_number,pay.amount_minor,pay.currency_code,pay.method,pay.collected_at,
   p.full_name AS patient_name,p.mrn,v.visit_number,v.queue_number,c.name_ar AS clinic_name,pr.display_name AS provider_name,s.name_ar AS service_name,
   i.invoice_number,i.original_amount_minor,i.discount_amount_minor,i.final_amount_minor,i.id AS invoice_id,sc.case_number,
-  (SELECT COALESCE(SUM(p2.amount_minor),0) FROM payments p2 WHERE p2.invoice_id=pay.invoice_id AND p2.rowid<=pay.rowid) AS paid_to_date_minor
+  (SELECT COALESCE(SUM(p2.amount_minor),0) FROM payments p2 WHERE p2.invoice_id=pay.invoice_id AND p2.seq<=pay.seq) AS paid_to_date_minor
   FROM payments pay JOIN invoices i ON i.id=pay.invoice_id JOIN visits v ON v.id=i.visit_id JOIN patients p ON p.id=v.patient_id
   JOIN clinics c ON c.id=v.clinic_id JOIN providers pr ON pr.id=v.provider_id JOIN service_catalog s ON s.id=v.service_id
   LEFT JOIN service_cases sc ON sc.id=i.service_case_id`;

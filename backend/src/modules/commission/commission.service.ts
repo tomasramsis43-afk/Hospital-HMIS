@@ -1,4 +1,4 @@
-import type { Row, Transaction } from "@libsql/client";
+import type { Row, Transaction } from "../../infrastructure/database/client.js";
 import { computeShares, selectRule } from "../../shared/commission-policy.js";
 import type { CommissionRule, Shares } from "../../shared/commission-policy.js";
 

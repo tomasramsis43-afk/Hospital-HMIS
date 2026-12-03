@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { Transaction } from "@libsql/client";
+import type { Transaction } from "../../infrastructure/database/client.js";
 import { randomUUID } from "node:crypto";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
@@ -139,7 +139,7 @@ export async function registerCashierShiftRoutes(app: FastifyInstance): Promise<
           s.counted_cash_minor,s.expected_cash_minor,s.variance_minor,s.approved_by,s.approved_at,s.note
           FROM cashier_shifts s JOIN users u ON u.id=s.cashier_user_id
           WHERE (?=1 OR s.cashier_user_id=?)
-            AND (?='' OR date(s.opened_at)>=?) AND (?='' OR date(s.opened_at)<=?)
+            AND (?='' OR substr(s.opened_at,1,10)>=?) AND (?='' OR substr(s.opened_at,1,10)<=?)
           ORDER BY s.opened_at DESC LIMIT 300`,
         args: [all ? 1 : 0, actor.sub, from, from, to, to],
       });
@@ -241,7 +241,7 @@ export async function registerCashierShiftRoutes(app: FastifyInstance): Promise<
       const variance = countedCashMinor! - totals.expectedCashMinor;
       const updated = await database.execute({
         sql: `UPDATE cashier_shifts
-          SET status='closed',closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),closed_by=?,counted_cash_minor=?,expected_cash_minor=?,variance_minor=?,note=?
+          SET status='closed',closed_at=hmis_now(),closed_by=?,counted_cash_minor=?,expected_cash_minor=?,variance_minor=?,note=?
           WHERE id=? AND status='open'`,
         args: [actor.sub, countedCashMinor!, totals.expectedCashMinor, variance, note?.trim() || null, shift.id],
       });
@@ -270,7 +270,7 @@ export async function registerCashierShiftRoutes(app: FastifyInstance): Promise<
       if (shift.approved_by) return reply.code(409).send({ error: "shift_already_approved" });
       if (shift.cashier_user_id === actor.sub) return reply.code(409).send({ error: "independent_approval_required" });
       const updated = await database.execute({
-        sql: "UPDATE cashier_shifts SET approved_by=?,approved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='closed' AND approved_by IS NULL",
+        sql: "UPDATE cashier_shifts SET approved_by=?,approved_at=hmis_now() WHERE id=? AND status='closed' AND approved_by IS NULL",
         args: [actor.sub, shift.id],
       });
       if (updated.rowsAffected !== 1) return reply.code(409).send({ error: "shift_approval_conflict" });

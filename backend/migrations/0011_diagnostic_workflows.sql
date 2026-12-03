@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS diagnostic_orders (
   priority TEXT NOT NULL DEFAULT 'routine' CHECK (priority IN ('routine','urgent','stat')),
   status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','collected','in_progress','completed','cancelled')),
   entered_by TEXT NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK (visit_id IS NULL OR emergency_encounter_id IS NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_diagnostic_orders_worklist ON diagnostic_orders(modality,status,priority,created_at);
@@ -22,10 +22,14 @@ CREATE TABLE IF NOT EXISTS diagnostic_results (
   result_json TEXT NOT NULL,
   report_object_key TEXT,
   entered_by TEXT NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE INDEX IF NOT EXISTS idx_diagnostic_results_order ON diagnostic_results(diagnostic_order_id,created_at);
-CREATE TRIGGER IF NOT EXISTS diagnostic_results_no_update
-BEFORE UPDATE ON diagnostic_results BEGIN SELECT RAISE(ABORT,'diagnostic results are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS diagnostic_results_no_delete
-BEFORE DELETE ON diagnostic_results BEGIN SELECT RAISE(ABORT,'diagnostic results are append-only'); END;
+
+CREATE OR REPLACE FUNCTION diagnostic_results_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'diagnostic results are append-only';
+END;
+$$;
+CREATE TRIGGER diagnostic_results_no_update BEFORE UPDATE ON diagnostic_results FOR EACH ROW EXECUTE FUNCTION diagnostic_results_append_only();
+CREATE TRIGGER diagnostic_results_no_delete BEFORE DELETE ON diagnostic_results FOR EACH ROW EXECUTE FUNCTION diagnostic_results_append_only();

@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS cashier_shifts (
   currency_code TEXT NOT NULL CHECK (length(currency_code)=3),
   opening_float_minor INTEGER NOT NULL CHECK (opening_float_minor >= 0),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
-  opened_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  opened_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   closed_at TEXT,
   closed_by TEXT REFERENCES users(id),
   counted_cash_minor INTEGER CHECK (counted_cash_minor IS NULL OR counted_cash_minor >= 0),
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS cashier_shift_expenses (
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
   reason TEXT NOT NULL CHECK (length(trim(reason)) >= 3),
   authorized_by TEXT NOT NULL REFERENCES users(id),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE INDEX IF NOT EXISTS idx_cashier_shift_expenses_shift
   ON cashier_shift_expenses(shift_id,created_at);
@@ -50,21 +50,34 @@ CREATE INDEX IF NOT EXISTS idx_refund_payments_shift ON refund_payments(cashier_
 CREATE INDEX IF NOT EXISTS idx_doctor_waivers_shift ON doctor_waivers(cashier_shift_id);
 
 -- Closed shifts are frozen except for the finance approval stamp.
-CREATE TRIGGER IF NOT EXISTS cashier_shifts_closed_immutable
-BEFORE UPDATE ON cashier_shifts
-WHEN OLD.status='closed' AND (
-  NEW.id IS NOT OLD.id OR NEW.cashier_user_id IS NOT OLD.cashier_user_id OR NEW.currency_code IS NOT OLD.currency_code
-  OR NEW.opening_float_minor IS NOT OLD.opening_float_minor OR NEW.status IS NOT OLD.status
-  OR NEW.opened_at IS NOT OLD.opened_at OR NEW.closed_at IS NOT OLD.closed_at OR NEW.closed_by IS NOT OLD.closed_by
-  OR NEW.counted_cash_minor IS NOT OLD.counted_cash_minor OR NEW.expected_cash_minor IS NOT OLD.expected_cash_minor
-  OR NEW.variance_minor IS NOT OLD.variance_minor OR NEW.note IS NOT OLD.note
-)
-BEGIN SELECT RAISE(ABORT,'closed cashier shifts are immutable'); END;
+CREATE OR REPLACE FUNCTION cashier_shifts_closed_immutable_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status='closed' AND (
+    NEW.id IS DISTINCT FROM OLD.id OR NEW.cashier_user_id IS DISTINCT FROM OLD.cashier_user_id
+    OR NEW.currency_code IS DISTINCT FROM OLD.currency_code OR NEW.opening_float_minor IS DISTINCT FROM OLD.opening_float_minor
+    OR NEW.status IS DISTINCT FROM OLD.status OR NEW.opened_at IS DISTINCT FROM OLD.opened_at
+    OR NEW.closed_at IS DISTINCT FROM OLD.closed_at OR NEW.closed_by IS DISTINCT FROM OLD.closed_by
+    OR NEW.counted_cash_minor IS DISTINCT FROM OLD.counted_cash_minor OR NEW.expected_cash_minor IS DISTINCT FROM OLD.expected_cash_minor
+    OR NEW.variance_minor IS DISTINCT FROM OLD.variance_minor OR NEW.note IS DISTINCT FROM OLD.note
+  ) THEN
+    RAISE EXCEPTION 'closed cashier shifts are immutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER cashier_shifts_closed_immutable BEFORE UPDATE ON cashier_shifts FOR EACH ROW EXECUTE FUNCTION cashier_shifts_closed_immutable_fn();
 
-CREATE TRIGGER IF NOT EXISTS cashier_shifts_no_delete
-BEFORE DELETE ON cashier_shifts BEGIN SELECT RAISE(ABORT,'cashier shifts cannot be deleted'); END;
+CREATE OR REPLACE FUNCTION cashier_shifts_no_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'cashier shifts cannot be deleted';
+END;
+$$;
+CREATE TRIGGER cashier_shifts_no_delete BEFORE DELETE ON cashier_shifts FOR EACH ROW EXECUTE FUNCTION cashier_shifts_no_delete_fn();
 
-CREATE TRIGGER IF NOT EXISTS cashier_shift_expenses_no_update
-BEFORE UPDATE ON cashier_shift_expenses BEGIN SELECT RAISE(ABORT,'shift expenses are append-only'); END;
-CREATE TRIGGER IF NOT EXISTS cashier_shift_expenses_no_delete
-BEFORE DELETE ON cashier_shift_expenses BEGIN SELECT RAISE(ABORT,'shift expenses are append-only'); END;
+CREATE OR REPLACE FUNCTION cashier_shift_expenses_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'shift expenses are append-only';
+END;
+$$;
+CREATE TRIGGER cashier_shift_expenses_no_update BEFORE UPDATE ON cashier_shift_expenses FOR EACH ROW EXECUTE FUNCTION cashier_shift_expenses_append_only();
+CREATE TRIGGER cashier_shift_expenses_no_delete BEFORE DELETE ON cashier_shift_expenses FOR EACH ROW EXECUTE FUNCTION cashier_shift_expenses_append_only();

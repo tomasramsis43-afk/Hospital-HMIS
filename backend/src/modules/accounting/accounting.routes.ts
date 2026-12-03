@@ -137,7 +137,7 @@ export async function registerAccountingRoutes(app: FastifyInstance): Promise<vo
       if (!found.rows.length) return reply.code(404).send({ error: "period_not_found" });
       if (String(found.rows[0].status) !== "open") return reply.code(409).send({ error: "period_already_closed" });
       const updated = await database.execute({
-        sql: "UPDATE accounting_periods SET status='closed',closed_by=?,closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='open'",
+        sql: "UPDATE accounting_periods SET status='closed',closed_by=?,closed_at=hmis_now() WHERE id=? AND status='open'",
         args: [actor.sub, request.params.id],
       });
       if (updated.rowsAffected !== 1) return reply.code(409).send({ error: "period_close_conflict" });

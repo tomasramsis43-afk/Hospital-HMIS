@@ -1,19 +1,15 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createTestDatabase } from "./support/db.mjs";
 
-const dir = await mkdtemp(join(tmpdir(), "hmis-test-"));
-process.env.TURSO_DATABASE_URL = `file:${join(dir, "test.db")}`;
-process.env.TURSO_AUTH_TOKEN = "test-token";
+const testDb = await createTestDatabase();
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-bytes";
 
 const { runMigrations } = await import("../dist/infrastructure/database/migrate.js");
 const { database } = await import("../dist/infrastructure/database/client.js");
 
 before(async () => { await runMigrations(); });
-after(async () => { await database.close(); await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+after(async () => { await testDb.cleanup(database); });
 
 let seq = 0;
 const run = (sql, args = []) => database.execute({ sql, args });

@@ -13,10 +13,10 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: TURSO_DATABASE_URL
-        sync: false
-      - key: TURSO_AUTH_TOKEN
-        sync: false
+      - key: DATABASE_URL
+        fromSecret: render-db-neon-creds
+      - key: DATABASE_SCHEMA
+        value: public
       - key: JWT_SECRET
         generateValue: true
       - key: BOOTSTRAP_ADMIN_TOKEN

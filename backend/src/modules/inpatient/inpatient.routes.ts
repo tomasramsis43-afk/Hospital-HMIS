@@ -82,7 +82,7 @@ export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>
       if(!current.rows.length||String(current.rows[0].status)!=="admitted"){await tx.rollback();return reply.code(404).send({error:"active_admission_assignment_not_found"});}
       const dest=await tx.execute({sql:"SELECT b.id,b.status FROM inpatient_beds b JOIN inpatient_rooms r ON r.id=b.room_id JOIN inpatient_wards w ON w.id=r.ward_id WHERE b.id=? AND r.is_active=1 AND w.is_active=1",args:[toBedId]});if(!dest.rows.length||String(dest.rows[0].status)!=="available"){await tx.rollback();return reply.code(409).send({error:"destination_bed_not_available"});}
       const fromBed=String(current.rows[0].bed_id);if(fromBed===toBedId){await tx.rollback();return reply.code(400).send({error:"destination_is_current_bed"});}
-      await tx.execute({sql:"UPDATE inpatient_bed_assignments SET released_by=?,released_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),release_reason=? WHERE id=? AND released_at IS NULL",args:[actor.sub,reason.trim(),String(current.rows[0].assignment_id)]});
+      await tx.execute({sql:"UPDATE inpatient_bed_assignments SET released_by=?,released_at=hmis_now(),release_reason=? WHERE id=? AND released_at IS NULL",args:[actor.sub,reason.trim(),String(current.rows[0].assignment_id)]});
       await tx.execute({sql:"INSERT INTO inpatient_bed_assignments(id,admission_id,bed_id,assigned_by) VALUES(?,?,?,?)",args:[randomUUID(),request.params.id,toBedId,actor.sub]});
       await tx.execute({sql:"INSERT INTO inpatient_transfers(id,admission_id,from_bed_id,to_bed_id,transferred_by,reason) VALUES(?,?,?,?,?,?)",args:[randomUUID(),request.params.id,fromBed,toBedId,actor.sub,reason.trim()]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"inpatient.bed.transferred","inpatient_admission",request.params.id,JSON.stringify({fromBed,toBedId,reason})]});
@@ -96,8 +96,8 @@ export async function registerInpatientRoutes(app:FastifyInstance):Promise<void>
     const tx=await database.transaction("write");try{
       const admission=await tx.execute({sql:"SELECT status FROM inpatient_admissions WHERE id=?",args:[request.params.id]});if(!admission.rows.length){await tx.rollback();return reply.code(404).send({error:"admission_not_found"});}
       if(String(admission.rows[0].status)!=="admitted"){await tx.rollback();return reply.code(409).send({error:"admission_not_active"});}
-      await tx.execute({sql:"UPDATE inpatient_bed_assignments SET released_by=?,released_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),release_reason='discharge' WHERE admission_id=? AND released_at IS NULL",args:[actor.sub,request.params.id]});
-      await tx.execute({sql:"UPDATE inpatient_admissions SET status='discharged',discharged_by=?,discharged_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),discharge_note=? WHERE id=?",args:[actor.sub,note,request.params.id]});
+      await tx.execute({sql:"UPDATE inpatient_bed_assignments SET released_by=?,released_at=hmis_now(),release_reason='discharge' WHERE admission_id=? AND released_at IS NULL",args:[actor.sub,request.params.id]});
+      await tx.execute({sql:"UPDATE inpatient_admissions SET status='discharged',discharged_by=?,discharged_at=hmis_now(),discharge_note=? WHERE id=?",args:[actor.sub,note,request.params.id]});
       await tx.execute({sql:"INSERT INTO audit_events(id,actor_user_id,action,entity_type,entity_id,metadata_json) VALUES(?,?,?,?,?,?)",args:[randomUUID(),actor.sub,"inpatient.admission.discharged","inpatient_admission",request.params.id,JSON.stringify({note})]});
       await tx.commit();return {id:request.params.id,status:"discharged"};
     }catch(error){await tx.rollback();app.log.error({err:error},"Discharge failed");return reply.code(500).send({error:"discharge_failed"});}

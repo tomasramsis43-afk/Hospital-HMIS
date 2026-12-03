@@ -1,12 +1,8 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createTestDatabase } from "./support/db.mjs";
 
-const dir = await mkdtemp(join(tmpdir(), "hmis-test-"));
-process.env.TURSO_DATABASE_URL = `file:${join(dir, "test.db")}`;
-process.env.TURSO_AUTH_TOKEN = "test-token";
+const testDb = await createTestDatabase();
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-bytes";
 process.env.BOOTSTRAP_ADMIN_TOKEN = "bootstrap-token-for-tests";
 
@@ -16,7 +12,7 @@ const { database } = await import("../dist/infrastructure/database/client.js");
 
 let app;
 before(async () => { await runMigrations(); app = await buildApp({ logger: false }); });
-after(async () => { await app.close(); await database.close(); await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+after(async () => { await app?.close(); await testDb.cleanup(database); });
 
 const attempt = username => app.inject({ method: "POST", url: "/api/auth/login", payload: { username, password: "wrong-password-123" } });
 

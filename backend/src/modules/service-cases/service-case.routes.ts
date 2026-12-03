@@ -173,7 +173,7 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     const caseNumber = /^\d{1,9}$/.test(q) ? Number(q) : -1;
     const result = await database.execute({
       sql: `${caseSummarySelect}
-        WHERE (?='' OR p.mrn LIKE ? OR p.full_name LIKE ? OR p.phone LIKE ? OR sc.case_number=?)
+        WHERE (?='' OR p.mrn ILIKE ? OR p.full_name ILIKE ? OR p.phone ILIKE ? OR sc.case_number=?)
         AND (?=0 OR i.paid_amount_minor<i.final_amount_minor)
         ORDER BY sc.created_at DESC LIMIT 50`,
       args: [q, `%${q}%`, `%${q}%`, `%${q}%`, caseNumber, request.query.outstandingOnly === "1" ? 1 : 0],
@@ -189,7 +189,7 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     if (!summary.rows.length) return reply.code(404).send({ error: "service_case_not_found" });
     const [sessions, payments] = await Promise.all([
       database.execute({ sql: "SELECT s.id,s.session_number,s.status,v.visit_number,v.queue_number,v.status AS visit_status,v.created_at FROM service_case_sessions s JOIN visits v ON v.id=s.visit_id WHERE s.case_id=? ORDER BY s.session_number", args: [request.params.id] }),
-      database.execute({ sql: "SELECT pay.payment_number,pay.amount_minor,pay.method,pay.collected_at,pay.physical_receipt_sequence FROM payments pay JOIN invoices i ON i.id=pay.invoice_id WHERE i.service_case_id=? ORDER BY pay.rowid", args: [request.params.id] }),
+      database.execute({ sql: "SELECT pay.payment_number,pay.amount_minor,pay.method,pay.collected_at,pay.physical_receipt_sequence FROM payments pay JOIN invoices i ON i.id=pay.invoice_id WHERE i.service_case_id=? ORDER BY pay.seq", args: [request.params.id] }),
     ]);
     await database.execute({ sql: auditSql(), args: [randomUUID(), actor.sub, "service_case.viewed", "service_case", request.params.id, JSON.stringify({})] });
     return { ...caseSummary(summary.rows[0]), sessions: sessions.rows, payments: payments.rows };
@@ -203,8 +203,8 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
     const clinicCode = (request.query.clinicCode?.trim() || "DENTAL").toUpperCase();
     if ((from && !dateFormat.test(from)) || (to && !dateFormat.test(to)) || q.length > 100) return reply.code(400).send({ error: "invalid_report_filters" });
     const outstandingFlag = outstandingOnly === "0" ? 0 : 1;
-    const where = `WHERE c.code=? AND (?='' OR date(sc.created_at)>=?) AND (?='' OR date(sc.created_at)<=?) AND (?='' OR sc.provider_id=?)
-      AND (?='' OR p.mrn LIKE ? OR p.full_name LIKE ? OR p.phone LIKE ? OR sc.case_number=?)
+    const where = `WHERE c.code=? AND (?='' OR substr(sc.created_at,1,10)>=?) AND (?='' OR substr(sc.created_at,1,10)<=?) AND (?='' OR sc.provider_id=?)
+      AND (?='' OR p.mrn ILIKE ? OR p.full_name ILIKE ? OR p.phone ILIKE ? OR sc.case_number=?)
       AND (?=0 OR i.paid_amount_minor<i.final_amount_minor)`;
     const args = [clinicCode, from, from, to, to, providerId, providerId, q, `%${q}%`, `%${q}%`, `%${q}%`, /^\d{1,9}$/.test(q) ? Number(q) : -1, outstandingFlag];
     const [rows, totals] = await Promise.all([

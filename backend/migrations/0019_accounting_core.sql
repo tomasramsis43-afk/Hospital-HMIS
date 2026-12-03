@@ -1,6 +1,5 @@
 -- Accounting core: chart of accounts, fiscal periods, and a balanced, immutable double-entry journal.
 -- Additive only. Amounts are integer minor units. Posted entries can never be edited or deleted; they are corrected by reversal.
--- Automatic posting from cashier, refunds, waivers, pharmacy, procurement and payroll is NOT part of this migration.
 
 CREATE TABLE IF NOT EXISTS accounting_accounts (
   id TEXT PRIMARY KEY NOT NULL,
@@ -11,48 +10,32 @@ CREATE TABLE IF NOT EXISTS accounting_accounts (
   parent_id TEXT REFERENCES accounting_accounts(id),
   is_postable INTEGER NOT NULL DEFAULT 1 CHECK (is_postable IN (0,1)),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE INDEX IF NOT EXISTS idx_accounting_accounts_parent ON accounting_accounts(parent_id);
 
-CREATE TRIGGER IF NOT EXISTS accounting_accounts_no_delete
-BEFORE DELETE ON accounting_accounts BEGIN SELECT RAISE(ABORT,'accounts cannot be deleted; deactivate instead'); END;
-CREATE TRIGGER IF NOT EXISTS accounting_accounts_type_locked
-BEFORE UPDATE OF type,code ON accounting_accounts
-WHEN (NEW.type IS NOT OLD.type OR NEW.code IS NOT OLD.code) AND EXISTS (SELECT 1 FROM journal_lines WHERE account_id=OLD.id)
-BEGIN SELECT RAISE(ABORT,'account code and type are locked once the account has postings'); END;
-
 CREATE TABLE IF NOT EXISTS accounting_periods (
   id TEXT PRIMARY KEY NOT NULL,
-  start_date TEXT NOT NULL CHECK (start_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
-  end_date TEXT NOT NULL CHECK (end_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  start_date TEXT NOT NULL CHECK (start_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
+  end_date TEXT NOT NULL CHECK (end_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
   closed_by TEXT,
   closed_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK (end_date >= start_date),
   CHECK ((status='open' AND closed_at IS NULL AND closed_by IS NULL) OR (status='closed' AND closed_at IS NOT NULL AND closed_by IS NOT NULL))
 );
-CREATE TRIGGER IF NOT EXISTS accounting_periods_no_overlap
-BEFORE INSERT ON accounting_periods
-WHEN EXISTS (SELECT 1 FROM accounting_periods WHERE NEW.start_date <= end_date AND NEW.end_date >= start_date)
-BEGIN SELECT RAISE(ABORT,'accounting periods cannot overlap'); END;
-CREATE TRIGGER IF NOT EXISTS accounting_periods_closed_locked
-BEFORE UPDATE ON accounting_periods WHEN OLD.status='closed'
-BEGIN SELECT RAISE(ABORT,'closed accounting periods cannot be modified'); END;
-CREATE TRIGGER IF NOT EXISTS accounting_periods_no_delete
-BEFORE DELETE ON accounting_periods BEGIN SELECT RAISE(ABORT,'accounting periods cannot be deleted'); END;
 
 CREATE TABLE IF NOT EXISTS journal_entry_counter (
   id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
   last_number INTEGER NOT NULL DEFAULT 0 CHECK (last_number >= 0)
 );
-INSERT OR IGNORE INTO journal_entry_counter(id,last_number) VALUES (1,0);
+INSERT INTO journal_entry_counter(id,last_number) VALUES (1,0) ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS journal_entries (
   id TEXT PRIMARY KEY NOT NULL,
   entry_number INTEGER NOT NULL UNIQUE,
-  entry_date TEXT NOT NULL CHECK (entry_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  entry_date TEXT NOT NULL CHECK (entry_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'),
   period_id TEXT NOT NULL REFERENCES accounting_periods(id),
   description TEXT NOT NULL CHECK (length(trim(description)) > 0),
   source_type TEXT,
@@ -63,7 +46,7 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   created_by TEXT NOT NULL,
   posted_by TEXT,
   posted_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   CHECK ((source_type IS NULL AND source_id IS NULL) OR (source_type IS NOT NULL AND source_id IS NOT NULL)),
   CHECK ((status='draft' AND posted_at IS NULL AND posted_by IS NULL) OR (status<>'draft' AND posted_at IS NOT NULL AND posted_by IS NOT NULL))
 );
@@ -86,52 +69,126 @@ CREATE TABLE IF NOT EXISTS journal_lines (
 );
 CREATE INDEX IF NOT EXISTS idx_journal_lines_account ON journal_lines(account_id,entry_id);
 
-CREATE TRIGGER IF NOT EXISTS journal_lines_draft_only_insert
-BEFORE INSERT ON journal_lines
-WHEN (SELECT status FROM journal_entries WHERE id=NEW.entry_id) IS NOT 'draft'
-BEGIN SELECT RAISE(ABORT,'lines can only be added to draft journal entries'); END;
-CREATE TRIGGER IF NOT EXISTS journal_lines_draft_only_update
-BEFORE UPDATE ON journal_lines
-WHEN (SELECT status FROM journal_entries WHERE id=OLD.entry_id) IS NOT 'draft'
-BEGIN SELECT RAISE(ABORT,'posted journal lines are immutable'); END;
-CREATE TRIGGER IF NOT EXISTS journal_lines_draft_only_delete
-BEFORE DELETE ON journal_lines
-WHEN (SELECT status FROM journal_entries WHERE id=OLD.entry_id) IS NOT 'draft'
-BEGIN SELECT RAISE(ABORT,'posted journal lines are immutable'); END;
-
-CREATE TRIGGER IF NOT EXISTS journal_entries_post_checks
-BEFORE UPDATE OF status ON journal_entries
-WHEN OLD.status='draft' AND NEW.status='posted'
+CREATE OR REPLACE FUNCTION accounting_accounts_no_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  SELECT RAISE(ABORT,'journal entry needs at least two lines')
-    WHERE (SELECT COUNT(*) FROM journal_lines WHERE entry_id=NEW.id) < 2;
-  SELECT RAISE(ABORT,'journal entry is not balanced')
-    WHERE (SELECT COALESCE(SUM(debit_minor),0) FROM journal_lines WHERE entry_id=NEW.id)
-       <> (SELECT COALESCE(SUM(credit_minor),0) FROM journal_lines WHERE entry_id=NEW.id);
-  SELECT RAISE(ABORT,'journal entry uses an inactive or non-postable account')
-    WHERE EXISTS (SELECT 1 FROM journal_lines l JOIN accounting_accounts a ON a.id=l.account_id
-                  WHERE l.entry_id=NEW.id AND (a.is_postable=0 OR a.is_active=0));
-  SELECT RAISE(ABORT,'accounting period is closed or does not contain the entry date')
-    WHERE NOT EXISTS (SELECT 1 FROM accounting_periods p WHERE p.id=NEW.period_id AND p.status='open'
-                      AND NEW.entry_date BETWEEN p.start_date AND p.end_date);
+  RAISE EXCEPTION 'accounts cannot be deleted; deactivate instead';
 END;
+$$;
+CREATE TRIGGER accounting_accounts_no_delete BEFORE DELETE ON accounting_accounts FOR EACH ROW EXECUTE FUNCTION accounting_accounts_no_delete_fn();
+
+CREATE OR REPLACE FUNCTION accounting_accounts_type_locked_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (NEW.type IS DISTINCT FROM OLD.type OR NEW.code IS DISTINCT FROM OLD.code)
+     AND EXISTS (SELECT 1 FROM journal_lines WHERE account_id=OLD.id) THEN
+    RAISE EXCEPTION 'account code and type are locked once the account has postings';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER accounting_accounts_type_locked BEFORE UPDATE OF type,code ON accounting_accounts FOR EACH ROW EXECUTE FUNCTION accounting_accounts_type_locked_fn();
+
+CREATE OR REPLACE FUNCTION accounting_periods_no_overlap_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM accounting_periods WHERE NEW.start_date <= end_date AND NEW.end_date >= start_date) THEN
+    RAISE EXCEPTION 'accounting periods cannot overlap';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER accounting_periods_no_overlap BEFORE INSERT ON accounting_periods FOR EACH ROW EXECUTE FUNCTION accounting_periods_no_overlap_fn();
+
+CREATE OR REPLACE FUNCTION accounting_periods_closed_locked_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status='closed' THEN
+    RAISE EXCEPTION 'closed accounting periods cannot be modified';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER accounting_periods_closed_locked BEFORE UPDATE ON accounting_periods FOR EACH ROW EXECUTE FUNCTION accounting_periods_closed_locked_fn();
+
+CREATE OR REPLACE FUNCTION accounting_periods_no_delete_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'accounting periods cannot be deleted';
+END;
+$$;
+CREATE TRIGGER accounting_periods_no_delete BEFORE DELETE ON accounting_periods FOR EACH ROW EXECUTE FUNCTION accounting_periods_no_delete_fn();
+
+CREATE OR REPLACE FUNCTION journal_lines_draft_only_insert_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT status FROM journal_entries WHERE id=NEW.entry_id) IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'lines can only be added to draft journal entries';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER journal_lines_draft_only_insert BEFORE INSERT ON journal_lines FOR EACH ROW EXECUTE FUNCTION journal_lines_draft_only_insert_fn();
+
+CREATE OR REPLACE FUNCTION journal_lines_draft_only_change_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (SELECT status FROM journal_entries WHERE id=OLD.entry_id) IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'posted journal lines are immutable';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END;
+$$;
+CREATE TRIGGER journal_lines_draft_only_update BEFORE UPDATE ON journal_lines FOR EACH ROW EXECUTE FUNCTION journal_lines_draft_only_change_fn();
+CREATE TRIGGER journal_lines_draft_only_delete BEFORE DELETE ON journal_lines FOR EACH ROW EXECUTE FUNCTION journal_lines_draft_only_change_fn();
+
+CREATE OR REPLACE FUNCTION journal_entries_post_checks_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status='draft' AND NEW.status='posted' THEN
+    IF (SELECT COUNT(*) FROM journal_lines WHERE entry_id=NEW.id) < 2 THEN
+      RAISE EXCEPTION 'journal entry needs at least two lines';
+    END IF;
+    IF (SELECT COALESCE(SUM(debit_minor),0) FROM journal_lines WHERE entry_id=NEW.id)
+       <> (SELECT COALESCE(SUM(credit_minor),0) FROM journal_lines WHERE entry_id=NEW.id) THEN
+      RAISE EXCEPTION 'journal entry is not balanced';
+    END IF;
+    IF EXISTS (SELECT 1 FROM journal_lines l JOIN accounting_accounts a ON a.id=l.account_id
+               WHERE l.entry_id=NEW.id AND (a.is_postable=0 OR a.is_active=0)) THEN
+      RAISE EXCEPTION 'journal entry uses an inactive or non-postable account';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM accounting_periods p WHERE p.id=NEW.period_id AND p.status='open'
+                   AND NEW.entry_date BETWEEN p.start_date AND p.end_date) THEN
+      RAISE EXCEPTION 'accounting period is closed or does not contain the entry date';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER journal_entries_post_checks BEFORE UPDATE OF status ON journal_entries FOR EACH ROW EXECUTE FUNCTION journal_entries_post_checks_fn();
 
 -- Posted entries are frozen. The only allowed change is posted -> reversed, touching nothing else.
-CREATE TRIGGER IF NOT EXISTS journal_entries_immutable
-BEFORE UPDATE ON journal_entries
-WHEN OLD.status <> 'draft' AND NOT (
-  OLD.status='posted' AND NEW.status='reversed'
-  AND NEW.id IS OLD.id AND NEW.entry_number IS OLD.entry_number AND NEW.entry_date IS OLD.entry_date
-  AND NEW.period_id IS OLD.period_id AND NEW.description IS OLD.description AND NEW.source_type IS OLD.source_type
-  AND NEW.source_id IS OLD.source_id AND NEW.currency_code IS OLD.currency_code AND NEW.reverses_entry_id IS OLD.reverses_entry_id
-  AND NEW.created_by IS OLD.created_by AND NEW.posted_by IS OLD.posted_by AND NEW.posted_at IS OLD.posted_at)
-BEGIN SELECT RAISE(ABORT,'posted journal entries are immutable; post a reversal instead'); END;
-CREATE TRIGGER IF NOT EXISTS journal_entries_no_delete_posted
-BEFORE DELETE ON journal_entries WHEN OLD.status <> 'draft'
-BEGIN SELECT RAISE(ABORT,'posted journal entries cannot be deleted'); END;
+CREATE OR REPLACE FUNCTION journal_entries_immutable_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status <> 'draft' AND NOT (
+    OLD.status='posted' AND NEW.status='reversed'
+    AND NEW.id IS NOT DISTINCT FROM OLD.id AND NEW.entry_number IS NOT DISTINCT FROM OLD.entry_number
+    AND NEW.entry_date IS NOT DISTINCT FROM OLD.entry_date AND NEW.period_id IS NOT DISTINCT FROM OLD.period_id
+    AND NEW.description IS NOT DISTINCT FROM OLD.description AND NEW.source_type IS NOT DISTINCT FROM OLD.source_type
+    AND NEW.source_id IS NOT DISTINCT FROM OLD.source_id AND NEW.currency_code IS NOT DISTINCT FROM OLD.currency_code
+    AND NEW.reverses_entry_id IS NOT DISTINCT FROM OLD.reverses_entry_id AND NEW.created_by IS NOT DISTINCT FROM OLD.created_by
+    AND NEW.posted_by IS NOT DISTINCT FROM OLD.posted_by AND NEW.posted_at IS NOT DISTINCT FROM OLD.posted_at) THEN
+    RAISE EXCEPTION 'posted journal entries are immutable; post a reversal instead';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER journal_entries_immutable BEFORE UPDATE ON journal_entries FOR EACH ROW EXECUTE FUNCTION journal_entries_immutable_fn();
+
+CREATE OR REPLACE FUNCTION journal_entries_no_delete_posted_fn() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.status <> 'draft' THEN
+    RAISE EXCEPTION 'posted journal entries cannot be deleted';
+  END IF;
+  RETURN OLD;
+END;
+$$;
+CREATE TRIGGER journal_entries_no_delete_posted BEFORE DELETE ON journal_entries FOR EACH ROW EXECUTE FUNCTION journal_entries_no_delete_posted_fn();
 
 -- Seed chart of accounts (group accounts are not postable). Names follow the hospital requirements document.
-INSERT OR IGNORE INTO accounting_accounts(id,code,name_ar,name_en,type,parent_id,is_postable) VALUES
+INSERT INTO accounting_accounts(id,code,name_ar,name_en,type,parent_id,is_postable) VALUES
 ('acc-1000','1000','الأصول','Assets','asset',NULL,0),
 ('acc-2000','2000','الخصوم','Liabilities','liability',NULL,0),
 ('acc-3000','3000','حقوق الملكية','Equity','equity',NULL,0),
@@ -166,4 +223,5 @@ INSERT OR IGNORE INTO accounting_accounts(id,code,name_ar,name_en,type,parent_id
 ('acc-5500','5500','الإيجارات','Rent','expense','acc-5000',1),
 ('acc-5600','5600','التسويق','Marketing','expense','acc-5000',1),
 ('acc-5700','5700','المصروفات الإدارية','Administrative expenses','expense','acc-5000',1),
-('acc-5900','5900','مصروفات أخرى','Other expenses','expense','acc-5000',1);
+('acc-5900','5900','مصروفات أخرى','Other expenses','expense','acc-5000',1)
+ON CONFLICT (id) DO NOTHING;

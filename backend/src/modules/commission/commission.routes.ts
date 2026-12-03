@@ -167,7 +167,7 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
         });
       }
       await tx.execute({
-        sql: `UPDATE doctor_waivers SET status='executed',replacement_payment_id=?,payout_method=?,payout_receipt_book_id=?,payout_receipt_sequence=?,executed_by=?,cashier_shift_id=?,executed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='approved'`,
+        sql: `UPDATE doctor_waivers SET status='executed',replacement_payment_id=?,payout_method=?,payout_receipt_book_id=?,payout_receipt_sequence=?,executed_by=?,cashier_shift_id=?,executed_at=hmis_now() WHERE id=? AND status='approved'`,
         args: [hospitalShare > 0 ? paymentId : String(w.original_payment_id), method!, receiptBookId, payoutSequence, actor.sub, shiftId, request.params.id],
       });
       await tx.execute({ sql: "UPDATE invoices SET paid_amount_minor=? WHERE id=?", args: [hospitalShare, w.invoice_id] });
@@ -214,7 +214,7 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
         COALESCE(SUM(w.waived_minor),0) AS waived_minor
         FROM invoice_commissions ic JOIN providers pr ON pr.id=ic.provider_id JOIN invoices i ON i.id=ic.invoice_id
         LEFT JOIN doctor_waivers w ON w.invoice_id=ic.invoice_id AND w.status='executed'
-        WHERE i.status IN ('paid','partially_refunded') AND (?='' OR date(i.created_at)>=?) AND (?='' OR date(i.created_at)<=?) AND (?='' OR ic.provider_id=?)
+        WHERE i.status IN ('paid','partially_refunded') AND (?='' OR substr(i.created_at,1,10)>=?) AND (?='' OR substr(i.created_at,1,10)<=?) AND (?='' OR ic.provider_id=?)
         GROUP BY pr.id,pr.display_name ORDER BY pr.display_name`,
       args: [from, from, to, to, providerId, providerId],
     });

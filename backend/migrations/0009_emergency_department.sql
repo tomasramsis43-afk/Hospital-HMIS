@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS triage_categories (
   name_en TEXT NOT NULL,
   sort_order INTEGER NOT NULL,
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE TABLE IF NOT EXISTS emergency_encounters (
   id TEXT PRIMARY KEY NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS emergency_encounters (
   presenting_complaint TEXT,
   registered_by TEXT NOT NULL REFERENCES users(id),
   triaged_by TEXT REFERENCES users(id),
-  registered_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  registered_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   triaged_at TEXT,
   CHECK (patient_id IS NOT NULL OR temporary_patient_name IS NOT NULL)
 );
@@ -30,6 +30,6 @@ CREATE TABLE IF NOT EXISTS triage_assessments (
   recorded_by TEXT NOT NULL REFERENCES users(id),
   presenting_symptoms TEXT NOT NULL,
   vital_signs_json TEXT NOT NULL DEFAULT '{}',
-  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  recorded_at TEXT NOT NULL DEFAULT to_char((now() AT TIME ZONE 'utc'), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE INDEX IF NOT EXISTS idx_triage_assessments_encounter ON triage_assessments(emergency_encounter_id,recorded_at);

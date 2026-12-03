@@ -153,7 +153,7 @@ export async function registerPatientRoutes(app: FastifyInstance): Promise<void>
     const includeMerged = request.query.includeMerged === "1";
     const result = await database.execute({
       sql: `SELECT id,mrn,full_name,date_of_birth,sex,phone,status,created_at FROM patients
-        WHERE (? = '' OR mrn LIKE ? OR full_name LIKE ? OR phone LIKE ?)
+        WHERE (? = '' OR mrn ILIKE ? OR full_name ILIKE ? OR phone ILIKE ?)
           AND (?=1 OR (status<>'merged' AND merged_into_patient_id IS NULL))
         ORDER BY created_at DESC LIMIT ?`,
       args: [q, `%${q}%`, `%${q}%`, `%${q}%`, includeMerged ? 1 : 0, limit],

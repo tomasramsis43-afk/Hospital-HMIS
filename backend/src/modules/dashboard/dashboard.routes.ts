@@ -43,7 +43,7 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       database.execute({ sql: "SELECT COUNT(*) AS count FROM visits WHERE queue_date=? AND status<>'cancelled'", args: [today] }),
       database.execute({ sql: "SELECT COUNT(*) AS count FROM visits WHERE queue_date=? AND status='paid_waiting'", args: [today] }),
       database.execute({
-        sql: "SELECT COALESCE(SUM(amount_minor),0) AS total, COUNT(*) AS count FROM payments WHERE date(collected_at)=? AND reversal_waiver_id IS NULL",
+        sql: "SELECT COALESCE(SUM(amount_minor),0) AS total, COUNT(*) AS count FROM payments WHERE substr(collected_at,1,10)=? AND reversal_waiver_id IS NULL",
         args: [today],
       }),
       database.execute("SELECT COUNT(*) AS count FROM patients WHERE status='active' AND merged_into_patient_id IS NULL"),

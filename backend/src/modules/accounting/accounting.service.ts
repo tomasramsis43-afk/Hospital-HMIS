@@ -1,4 +1,4 @@
-import type { Transaction } from "@libsql/client";
+import type { Transaction } from "../../infrastructure/database/client.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -156,7 +156,7 @@ export async function postJournalEntry(tx: Transaction, input: PostEntryInput): 
   }
 
   const posted = await tx.execute({
-    sql: `UPDATE journal_entries SET status='posted',posted_by=?,posted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    sql: `UPDATE journal_entries SET status='posted',posted_by=?,posted_at=hmis_now()
       WHERE id=? AND status='draft'`,
     args: [input.createdBy, entryId],
   });
