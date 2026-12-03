@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { newReceiptNumber } from "../../shared/receipt-number.js";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { datesOverlap, isRuleShapeValid } from "../../shared/commission-policy.js";
@@ -146,7 +147,7 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
 
       const reversed = await tx.execute({ sql: "UPDATE payments SET reversal_waiver_id=? WHERE id=? AND reversal_waiver_id IS NULL", args: [request.params.id, w.original_payment_id] });
       if (reversed.rowsAffected !== 1) throw new ConflictError("original_receipt_already_reversed");
-      const paymentId = randomUUID(), receiptNumber = `RCT-${Date.now()}-${randomInt(1000, 9999)}`;
+      const paymentId = randomUUID(), receiptNumber = newReceiptNumber();
       const hospitalShare = Number(w.hospital_share_minor);
       if (hospitalShare > 0) {
         await tx.execute({
