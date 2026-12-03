@@ -73,7 +73,9 @@ export async function ensureAccountingPeriod(tx: Transaction, entryDate: string)
   const month = entryDate.slice(0, 7);
   const [year, monthNumber] = month.split("-").map(Number);
   const startDate = `${month}-01`;
-  const endDate = new Date(Date.UTC(year, monthNumber + 1, 0)).toISOString().slice(0, 10);
+  // Date.UTC(year, month, 0) returns the last day of `month` (0-indexed in JS Date).
+  // monthNumber is 1-based (January=1), so Date.UTC(year, monthNumber, 0) gives last day of that month.
+  const endDate = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
   const id = `period-${month}`;
   try {
     await tx.execute({
