@@ -5,6 +5,9 @@ import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { datesOverlap, isRuleShapeValid } from "../../shared/commission-policy.js";
 import { ConflictError } from "../../shared/errors.js";
+import { postDoctorWaiverExecution } from "../accounting/accounting.service.js";
+import { env } from "../../config/env.js";
+import { hospitalDate } from "../../shared/hospital-time.js";
 
 type RuleBody = { providerId?: string | null; serviceId?: string | null; clinicId?: string | null; kind?: string; percentBps?: number; fixedMinor?: number; effectiveFrom?: string; effectiveTo?: string | null };
 
@@ -139,6 +142,14 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
       }
       const book = await tx.execute({ sql: "SELECT sequence_from,sequence_to,last_used_sequence,assigned_to,status FROM receipt_books WHERE id=?", args: [receiptBookId] });
       if (!book.rows.length || book.rows[0].status !== "active" || (book.rows[0].assigned_to !== actor.sub && actor.role !== "system_admin")) { await tx.rollback(); return reply.code(403).send({ error: "receipt_book_not_assigned_or_inactive" }); }
+      const shift = await tx.execute({ sql: "SELECT id,currency_code FROM cashier_shifts WHERE cashier_user_id=? AND status='open' LIMIT 1", args: [actor.sub] });
+      if (!shift.rows.length) { await tx.rollback(); return reply.code(409).send({ error: "open_cashier_shift_required" }); }
+      const shiftId = String(shift.rows[0].id);
+      if (String(shift.rows[0].currency_code) !== String(w.currency_code)) { await tx.rollback(); return reply.code(409).send({ error: "shift_currency_mismatch" }); }
+      const service = await tx.execute({
+        sql: "SELECT s.code FROM invoices i JOIN visits v ON v.id=i.visit_id JOIN service_catalog s ON s.id=v.service_id WHERE i.id=?",
+        args: [w.invoice_id],
+      });
       const last = book.rows[0].last_used_sequence === null ? Number(book.rows[0].sequence_from) - 1 : Number(book.rows[0].last_used_sequence);
       const receiptSequence = last + 1, payoutSequence = last + 2;
       if (payoutSequence > Number(book.rows[0].sequence_to)) throw new ConflictError("receipt_book_exhausted");
@@ -151,15 +162,26 @@ export async function registerCommissionRoutes(app: FastifyInstance): Promise<vo
       const hospitalShare = Number(w.hospital_share_minor);
       if (hospitalShare > 0) {
         await tx.execute({
-          sql: "INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",
-          args: [paymentId, receiptNumber, w.invoice_id, hospitalShare, w.currency_code, method!, actor.sub, receiptBookId, receiptSequence, idempotencyKey],
+          sql: "INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key,cashier_shift_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          args: [paymentId, receiptNumber, w.invoice_id, hospitalShare, w.currency_code, method!, actor.sub, receiptBookId, receiptSequence, idempotencyKey, shiftId],
         });
       }
       await tx.execute({
-        sql: `UPDATE doctor_waivers SET status='executed',replacement_payment_id=?,payout_method=?,payout_receipt_book_id=?,payout_receipt_sequence=?,executed_by=?,executed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='approved'`,
-        args: [hospitalShare > 0 ? paymentId : String(w.original_payment_id), method!, receiptBookId, payoutSequence, actor.sub, request.params.id],
+        sql: `UPDATE doctor_waivers SET status='executed',replacement_payment_id=?,payout_method=?,payout_receipt_book_id=?,payout_receipt_sequence=?,executed_by=?,cashier_shift_id=?,executed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='approved'`,
+        args: [hospitalShare > 0 ? paymentId : String(w.original_payment_id), method!, receiptBookId, payoutSequence, actor.sub, shiftId, request.params.id],
       });
       await tx.execute({ sql: "UPDATE invoices SET paid_amount_minor=? WHERE id=?", args: [hospitalShare, w.invoice_id] });
+      await postDoctorWaiverExecution(tx, {
+        waiverId: request.params.id,
+        originalAmountMinor: Number(w.original_amount_minor),
+        hospitalShareMinor: hospitalShare,
+        waivedMinor: Number(w.waived_minor),
+        method: method!,
+        currencyCode: String(w.currency_code),
+        entryDate: hospitalDate(env.hospitalTimezone),
+        createdBy: actor.sub,
+        serviceCode: service.rows[0]?.code === undefined ? null : String(service.rows[0].code),
+      });
       await tx.execute({ sql: auditSql, args: [randomUUID(), actor.sub, "doctor_waiver.executed", "doctor_waiver", request.params.id, JSON.stringify({ invoiceId: w.invoice_id, reversedPaymentId: w.original_payment_id, replacementPaymentId: hospitalShare > 0 ? paymentId : null, returnedToPatientMinor: Number(w.waived_minor), receiptBookId, receiptSequence, payoutSequence })] });
       await tx.commit();
       return reply.code(201).send({ status: "executed", receiptNumber: hospitalShare > 0 ? receiptNumber : null, replacementAmountMinor: hospitalShare, returnedToPatientMinor: Number(w.waived_minor), currencyCode: w.currency_code });

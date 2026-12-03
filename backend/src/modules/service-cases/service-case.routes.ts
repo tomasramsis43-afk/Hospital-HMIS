@@ -7,6 +7,7 @@ import { ConflictError } from "../../shared/errors.js";
 import { hospitalDate } from "../../shared/hospital-time.js";
 import { allocateQueueNumber } from "../../shared/queue.js";
 import { snapshotInvoiceCommission } from "../commission/commission.service.js";
+import { postInvoiceCommissionAccrual } from "../accounting/accounting.service.js";
 import { canTransitionSession, financialState, isSessionStatus, openSessionStatuses, plannedSessionStatuses, remainingMinor } from "../../shared/service-case-policy.js";
 
 type CreateCaseBody = { patientId?: string; clinicId?: string; providerId?: string; serviceId?: string; plannedSessions?: number };
@@ -88,7 +89,8 @@ export async function registerServiceCaseRoutes(app: FastifyInstance): Promise<v
       await tx.execute({ sql: "INSERT INTO service_cases(id,case_number,patient_id,clinic_id,provider_id,service_id,total_amount_minor,currency_code,planned_sessions,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [caseId, caseNumber, patientId, clinicId, providerId, serviceId, total, currency, planned, actor.sub] });
       await tx.execute({ sql: "INSERT INTO visits(id,visit_number,patient_id,clinic_id,provider_id,service_id,queue_number,queue_date,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [visitId, visitNumber, patientId, clinicId, providerId, serviceId, queueNumber, queueDate, "awaiting_payment", actor.sub] });
       await tx.execute({ sql: "INSERT INTO invoices(id,invoice_number,visit_id,original_amount_minor,discount_amount_minor,final_amount_minor,currency_code,status,created_by,service_case_id) VALUES(?,?,?,?,?,?,?,?,?,?)", args: [invoiceId, invoiceNumber, visitId, total, 0, total, currency, "pending", actor.sub, caseId] });
-      await snapshotInvoiceCommission(tx, { invoiceId, providerId, serviceId, clinicId, basisMinor: total, onDate: queueDate });
+      const shares = await snapshotInvoiceCommission(tx, { invoiceId, providerId, serviceId, clinicId, basisMinor: total, onDate: queueDate });
+      await postInvoiceCommissionAccrual(tx, { invoiceId, doctorShareMinor: shares.doctorShareMinor, currencyCode: currency, entryDate: queueDate, createdBy: actor.sub });
       await tx.execute({ sql: "INSERT INTO service_case_sessions(id,case_id,session_number,visit_id,status,created_by) VALUES(?,?,?,?,?,?)", args: [sessionId, caseId, 1, visitId, "attended", actor.sub] });
       await tx.execute({ sql: auditSql(), args: [randomUUID(), actor.sub, "service_case.created", "service_case", caseId, JSON.stringify({ caseNumber, invoiceId, totalMinor: total, plannedSessions: planned })] });
       await tx.commit();

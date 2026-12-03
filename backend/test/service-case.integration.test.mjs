@@ -49,13 +49,16 @@ before(async () => {
   ids.service = service.body.id;
   const book = await call("POST", "/api/admin/receipt-books", tokens.admin, { bookCode: "B-1", sequenceFrom: 1, sequenceTo: 100, assignedTo: ids.cashier });
   ids.book = book.body.id;
+  const shift = await call("POST", "/api/cashier/shifts/open", tokens.cashier, { openingFloatMinor: 0, currencyCode: "EGP" });
+  assert.equal(shift.status, 201);
   const patient = await call("POST", "/api/patients", tokens.reception, { fullName: "Test Patient", phone: "0100000000" });
   ids.patient = patient.body.id;
 });
 
 after(async () => {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
+  await database.close();
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 const pay = (invoiceId, amountMinor, key) => call("POST", "/api/cashier/payments", tokens.cashier, { invoiceId, amountMinor, method: "cash", receiptBookId: ids.book, idempotencyKey: key });

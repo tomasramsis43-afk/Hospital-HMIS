@@ -12,10 +12,11 @@ process.env.BOOTSTRAP_ADMIN_TOKEN = "bootstrap-token-for-tests";
 
 const { buildApp } = await import("../dist/app.js");
 const { runMigrations } = await import("../dist/infrastructure/database/migrate.js");
+const { database } = await import("../dist/infrastructure/database/client.js");
 
 let app;
 before(async () => { await runMigrations(); app = await buildApp({ logger: false }); });
-after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+after(async () => { await app.close(); await database.close(); await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
 
 const attempt = username => app.inject({ method: "POST", url: "/api/auth/login", payload: { username, password: "wrong-password-123" } });
 

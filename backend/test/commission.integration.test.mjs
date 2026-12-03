@@ -40,11 +40,14 @@ before(async () => {
   ids.provider = (await call("POST", "/api/admin/providers", tokens.admin, { staffCode: "D-9", displayName: "Dr Rule", clinicId: ids.clinic })).body.id;
   ids.service = (await call("POST", "/api/admin/services", tokens.admin, { code: "CONS", nameAr: "كشف", nameEn: "Consultation", priceMinor: price, currencyCode: "EGP", effectiveFrom: "2026-01-01" })).body.id;
   ids.patient = (await call("POST", "/api/patients", tokens.reception, { fullName: "Rule Patient", phone: "0111111111" })).body.id;
+  const shift = await call("POST", "/api/cashier/shifts/open", tokens.cashier, { openingFloatMinor: 0, currencyCode: "EGP" });
+  assert.equal(shift.status, 201);
 });
 
 after(async () => {
   await app.close();
-  await rm(dir, { recursive: true, force: true });
+  await database.close();
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("a visit without any rule gives the hospital the full amount", async () => {

@@ -1,6 +1,6 @@
 import type { Row, Transaction } from "@libsql/client";
 import { computeShares, selectRule } from "../../shared/commission-policy.js";
-import type { CommissionRule } from "../../shared/commission-policy.js";
+import type { CommissionRule, Shares } from "../../shared/commission-policy.js";
 
 export function ruleFromRow(row: Row): CommissionRule {
   return {
@@ -16,7 +16,7 @@ export function ruleFromRow(row: Row): CommissionRule {
   };
 }
 
-export async function snapshotInvoiceCommission(tx: Transaction, input: { invoiceId: string; providerId: string; serviceId: string; clinicId: string; basisMinor: number; onDate: string }): Promise<void> {
+export async function snapshotInvoiceCommission(tx: Transaction, input: { invoiceId: string; providerId: string; serviceId: string; clinicId: string; basisMinor: number; onDate: string }): Promise<Shares> {
   const result = await tx.execute({
     sql: `SELECT id,provider_id,service_id,clinic_id,kind,percent_bps,fixed_minor,effective_from,effective_to FROM doctor_commission_rules
       WHERE effective_from<=? AND (effective_to IS NULL OR effective_to>=?)
@@ -29,4 +29,5 @@ export async function snapshotInvoiceCommission(tx: Transaction, input: { invoic
     sql: "INSERT INTO invoice_commissions(invoice_id,provider_id,rule_id,basis_amount_minor,doctor_share_minor,hospital_share_minor) VALUES(?,?,?,?,?,?)",
     args: [input.invoiceId, input.providerId, rule?.id ?? null, input.basisMinor, shares.doctorShareMinor, shares.hospitalShareMinor],
   });
+  return shares;
 }
