@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Lock, Plus, RefreshCw, Scale } from "lucide-react";
+import { BookOpen, Lock, Plus, RefreshCw, Scale, ShieldCheck } from "lucide-react";
 import { api, formatMinor, formatMinorInput, parseMajorToMinor } from "../api/client";
 
 type Account = { id: string; code: string; name_ar: string; name_en: string; type: string; is_postable: number };
@@ -10,10 +10,15 @@ type Income = { from: string; to: string; revenue: StatementLine[]; expenses: St
 type JournalEntry = { id: string; entry_number: number; entry_date: string; description: string; source_type: string | null; status: string; total_debit_minor: number; line_count: number };
 type JournalLine = { id: string; line_number: number; account_code: string; name_ar: string; name_en: string; debit_minor: number; credit_minor: number; memo: string | null };
 type Period = { id: string; start_date: string; end_date: string; status: string; closed_at: string | null };
+type ShiftRow = {
+  id: string; cashier_name: string; currency_code: string; opening_float_minor: number; status: string;
+  opened_at: string; closed_at: string | null; counted_cash_minor: number | null; expected_cash_minor: number | null;
+  variance_minor: number | null; approved_by: string | null; approved_at: string | null; note: string | null;
+};
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 7)}-01`;
-type Tab = "trial" | "income" | "journal" | "periods";
+type Tab = "trial" | "income" | "journal" | "periods" | "shifts";
 
 export default function FinancePage({ token, language, role }: { token: string; language: "ar" | "en"; role: string }) {
   const ar = language === "ar";
@@ -25,6 +30,7 @@ export default function FinancePage({ token, language, role }: { token: string; 
   const [income, setIncome] = useState<Income | null>(null);
   const [journal, setJournal] = useState<JournalEntry[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
+  const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selected, setSelected] = useState<{ entry: JournalEntry; lines: JournalLine[] } | null>(null);
   const [error, setError] = useState("");
@@ -47,6 +53,10 @@ export default function FinancePage({ token, language, role }: { token: string; 
         api<{ items: Account[] }>("/api/accounting/accounts", {}, token),
       ]);
       setTrial(t); setIncome(i); setJournal(j.items); setPeriods(p.items); setAccounts(a.items);
+      if (canManage) {
+        const s = await api<{ items: ShiftRow[] }>(`/api/cashier/shifts?from=${from}&to=${to}`, {}, token);
+        setShifts(s.items);
+      }
     } catch {
       setError(ar ? "تعذر تحميل البيانات المحاسبية. تحقق من الصلاحيات واتصال الخادم." : "Could not load accounting data. Check permissions and server connectivity.");
     } finally {
@@ -73,6 +83,17 @@ export default function FinancePage({ token, language, role }: { token: string; 
       await load();
     } catch {
       setError(ar ? "تعذر إغلاق الفترة." : "Could not close the period.");
+    } finally { setBusy(false); }
+  }
+
+  async function approveShift(shift: ShiftRow) {
+    if (!window.confirm(ar ? `اعتماد إغلاق وردية ${shift.cashier_name}؟` : `Approve ${shift.cashier_name}'s closed shift?`)) return;
+    setBusy(true); setError("");
+    try {
+      await api(`/api/cashier/shifts/${shift.id}/approve`, { method: "POST", body: JSON.stringify({}) }, token);
+      await load();
+    } catch {
+      setError(ar ? "تعذر اعتماد الوردية. يجب أن تكون مغلقة وبمُعتمد مختلف عن أمين الخزنة." : "Could not approve the shift. It must be closed and approved by someone other than the cashier.");
     } finally { setBusy(false); }
   }
 
@@ -105,6 +126,7 @@ export default function FinancePage({ token, language, role }: { token: string; 
     { key: "income", ar: "قائمة الدخل", en: "Income statement" },
     { key: "journal", ar: "دفتر اليومية", en: "Journal" },
     { key: "periods", ar: "الفترات المحاسبية", en: "Periods" },
+    { key: "shifts", ar: "اعتماد الورديات", en: "Shift approval" },
   ];
 
   return <section className="page-content">
@@ -159,6 +181,11 @@ export default function FinancePage({ token, language, role }: { token: string; 
     {tab === "periods" && <div className="patients-table-wrap"><table className="patients-table"><thead><tr><th>{ar ? "الفترة" : "Period"}</th><th>{ar ? "الحالة" : "Status"}</th><th>{ar ? "أُغلقت في" : "Closed at"}</th><th>{ar ? "إجراء" : "Action"}</th></tr></thead><tbody>
       {periods.map(period => <tr key={period.id}><td>{period.start_date} — {period.end_date}</td><td><span className={`state-pill ${period.status === "open" ? "paid" : "unpaid"}`}>{period.status}</span></td><td>{period.closed_at ?? "—"}</td><td>{canManage && period.status === "open" ? <button className="secondary-action" disabled={busy} onClick={() => void closePeriod(period)}><Lock size={14}/>{ar ? "إغلاق" : "Close"}</button> : "—"}</td></tr>)}
       {!periods.length && <tr><td colSpan={4} className="empty-table">{ar ? "لا توجد فترات" : "No periods"}</td></tr>}
+    </tbody></table></div>}
+
+    {tab === "shifts" && <div className="patients-table-wrap"><table className="patients-table"><thead><tr><th>{ar ? "أمين الخزنة" : "Cashier"}</th><th>{ar ? "فُتحت" : "Opened"}</th><th>{ar ? "الافتتاحي" : "Float"}</th><th>{ar ? "المتوقع" : "Expected"}</th><th>{ar ? "المعدود" : "Counted"}</th><th>{ar ? "الفرق" : "Variance"}</th><th>{ar ? "الحالة" : "Status"}</th><th>{ar ? "إجراء" : "Action"}</th></tr></thead><tbody>
+      {shifts.map(shift => <tr key={shift.id}><td><b>{shift.cashier_name}</b></td><td>{new Date(shift.opened_at).toLocaleString(ar ? "ar-EG" : "en-GB")}</td><td>{formatMinor(Number(shift.opening_float_minor), shift.currency_code, language)}</td><td>{shift.expected_cash_minor === null ? "—" : formatMinor(Number(shift.expected_cash_minor), shift.currency_code, language)}</td><td>{shift.counted_cash_minor === null ? "—" : formatMinor(Number(shift.counted_cash_minor), shift.currency_code, language)}</td><td>{shift.variance_minor === null ? "—" : (Number(shift.variance_minor) === 0 ? "0.00" : formatMinor(Number(shift.variance_minor), shift.currency_code, language))}</td><td><span className={`state-pill ${shift.approved_by ? "paid" : shift.status === "closed" ? "partially_paid" : "unpaid"}`}>{shift.approved_by ? (ar ? "معتمدة" : "approved") : (shift.status === "open" ? (ar ? "مفتوحة" : "open") : (ar ? "مغلقة" : "closed"))}</span></td><td>{canManage && shift.status === "closed" && !shift.approved_by ? <button className="secondary-action" disabled={busy} onClick={() => void approveShift(shift)}><ShieldCheck size={14}/>{ar ? "اعتماد" : "Approve"}</button> : "—"}</td></tr>)}
+      {!shifts.length && <tr><td colSpan={8} className="empty-table">{ar ? "لا توجد ورديات في هذه الفترة" : "No shifts in this period"}</td></tr>}
     </tbody></table></div>}
   </section>;
 }

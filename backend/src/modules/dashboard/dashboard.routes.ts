@@ -4,6 +4,30 @@ import { requireAuth } from "../auth/auth.routes.js";
 import { env } from "../../config/env.js";
 import { hospitalDate } from "../../shared/hospital-time.js";
 
+// Read-only audit noise (searches, page views, logins) is excluded so the
+// dashboard activity feed only shows events that changed hospital state.
+const BUSINESS_ACTIONS = [
+  "patient.created",
+  "patient.updated",
+  "patient.merged",
+  "visit.created",
+  "payment.collected",
+  "refund.requested",
+  "refund.reviewed",
+  "refund.paid",
+  "cashier_shift.opened",
+  "cashier_shift.expense_recorded",
+  "cashier_shift.closed",
+  "cashier_shift.approved",
+  "doctor_waiver.approved",
+  "doctor_waiver.executed",
+  "accounting.journal.posted",
+  "accounting.journal.reversed",
+  "accounting.period.closed",
+  "service_case.created",
+  "service_case.session_status_changed",
+];
+
 /**
  * Real operational summary for the dashboard. Every number is derived from the
  * database; nothing here is a placeholder. Financial totals are in minor units
@@ -32,7 +56,9 @@ export async function registerDashboardRoutes(app: FastifyInstance): Promise<voi
       database.execute({
         sql: `SELECT e.action,e.entity_type,e.entity_id,e.occurred_at AS created_at,COALESCE(u.display_name,'System') AS actor_name
           FROM audit_events e LEFT JOIN users u ON u.id=e.actor_user_id
+          WHERE e.action IN (${BUSINESS_ACTIONS.map(() => "?").join(",")})
           ORDER BY e.occurred_at DESC LIMIT 8`,
+        args: BUSINESS_ACTIONS,
       }),
       database.execute("SELECT currency_code FROM service_catalog ORDER BY effective_from DESC LIMIT 1"),
     ]);

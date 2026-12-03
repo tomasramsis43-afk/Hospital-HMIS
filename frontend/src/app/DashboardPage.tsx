@@ -22,12 +22,22 @@ const actionLabels: Record<string, { ar: string; en: string }> = {
   "payment.collected": { ar: "تحصيل دفعة", en: "Payment collected" },
   "visit.created": { ar: "زيارة جديدة", en: "New visit" },
   "patient.created": { ar: "ملف مريض جديد", en: "Patient registered" },
+  "patient.updated": { ar: "تحديث بيانات مريض", en: "Patient updated" },
+  "patient.merged": { ar: "دمج ملفات مرضى", en: "Patient records merged" },
+  "refund.requested": { ar: "طلب استرداد", en: "Refund requested" },
+  "refund.reviewed": { ar: "مراجعة استرداد", en: "Refund reviewed" },
   "refund.paid": { ar: "رد مبلغ", en: "Refund paid" },
   "cashier_shift.opened": { ar: "فتح وردية", en: "Shift opened" },
+  "cashier_shift.expense_recorded": { ar: "مصروف وردية", en: "Shift expense" },
   "cashier_shift.closed": { ar: "إغلاق وردية", en: "Shift closed" },
+  "cashier_shift.approved": { ar: "اعتماد وردية", en: "Shift approved" },
+  "doctor_waiver.approved": { ar: "اعتماد تنازل طبيب", en: "Doctor waiver approved" },
   "doctor_waiver.executed": { ar: "تنفيذ تنازل طبيب", en: "Doctor waiver executed" },
   "accounting.journal.posted": { ar: "ترحيل قيد محاسبي", en: "Journal posted" },
+  "accounting.journal.reversed": { ar: "عكس قيد محاسبي", en: "Journal reversed" },
+  "accounting.period.closed": { ar: "إغلاق فترة محاسبية", en: "Period closed" },
   "service_case.created": { ar: "حالة تقسيط جديدة", en: "Installment case created" },
+  "service_case.session_status_changed": { ar: "تحديث جلسة تقسيط", en: "Installment session updated" },
 };
 
 export default function DashboardPage({ token, language, onNavigate }: { token: string; language: "ar" | "en"; onNavigate: (key: string) => void }) {
