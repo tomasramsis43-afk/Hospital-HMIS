@@ -43,6 +43,7 @@ jobs:
       - run: npm test
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/hospital_hmis_test
+          NODE_ENV: development
           JWT_SECRET: test-secret-with-more-than-thirty-two-bytes
           BOOTSTRAP_ADMIN_TOKEN: bootstrap-token-for-tests
 
