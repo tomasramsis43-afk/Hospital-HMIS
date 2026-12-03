@@ -25,7 +25,7 @@ export async function requireAuth(request: FastifyRequest): Promise<void> {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post<{Body:{username?:string;password?:string}}>("/api/auth/login", {config:{rateLimit:{max:5,timeWindow:"15 minutes"}}}, async (request, reply) => {
+  app.post<{Body:{username?:string;password?:string}}>("/api/auth/login", {config:{rateLimit:{max:10,timeWindow:"15 minutes",hook:"preHandler",keyGenerator:(request)=>`${request.ip}:${String((request.body as {username?:string}|undefined)?.username ?? "").trim().toLowerCase()}`}}}, async (request, reply) => {
     const username = request.body?.username?.trim().toLowerCase();
     const password = request.body?.password;
     if (!username || !password || password.length > 256) return reply.code(400).send({error:"invalid_credentials"});

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Row } from "@libsql/client";
-import { randomInt, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { newReceiptNumber } from "../../shared/receipt-number.js";
 import { database } from "../../infrastructure/database/client.js";
 import { requireAuth } from "../auth/auth.routes.js";
 import { ConflictError } from "../../shared/errors.js";
@@ -27,7 +28,7 @@ function patientReceipt(row:Row){
 }
 
 export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
-  app.post<{Body:PaymentBody}>("/api/cashier/payments",{preHandler:requireAuth},async(request,reply)=>{
+  app.post<{Body:PaymentBody}>("/api/cashier/payments",{preHandler:requireAuth,config:{rateLimit:{max:30,timeWindow:"1 minute"}}},async(request,reply)=>{
     const actor=request.user as {sub?:string;role?:string};
     if(!actor.sub || !["system_admin","cashier"].includes(actor.role??"")) return reply.code(403).send({error:"forbidden"});
     const {invoiceId,amountMinor,method,receiptBookId,idempotencyKey}=request.body??{};
@@ -66,7 +67,7 @@ export async function registerCashierRoutes(app:FastifyInstance):Promise<void>{
       const bookUpdate=await tx.execute({sql:"UPDATE receipt_books SET last_used_sequence=? WHERE id=? AND status='active' AND COALESCE(last_used_sequence,sequence_from-1)=?",args:[next,receiptBookId,last]});
       if(bookUpdate.rowsAffected!==1) throw new ConflictError("receipt_book_sequence_conflict");
       const paymentId=randomUUID();
-      const receiptNumber=`RCT-${Date.now()}-${randomInt(1000,9999)}`;
+      const receiptNumber=newReceiptNumber();
       await tx.execute({sql:"INSERT INTO payments(id,payment_number,invoice_id,amount_minor,currency_code,method,cashier_user_id,receipt_book_id,physical_receipt_sequence,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)",args:[paymentId,receiptNumber,invoiceId,amountMinor,row.currency_code,method!,actor.sub,receiptBookId,next,idempotencyKey]});
       const invoiceUpdate=await tx.execute({sql:`UPDATE invoices SET paid_amount_minor=paid_amount_minor+?,
         status=CASE WHEN paid_amount_minor+?=final_amount_minor THEN 'paid' ELSE 'pending' END
