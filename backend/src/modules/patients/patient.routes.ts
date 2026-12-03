@@ -115,7 +115,13 @@ export async function registerPatientRoutes(app: FastifyInstance): Promise<void>
       return reply.code(400).send({ error: "invalid_patient_data" });
     }
 
-    const duplicates = await findDuplicates({ fullName, dateOfBirth, phone: phone ?? undefined, nationalId: nationalId ?? undefined });
+    let duplicates: { id: string; mrn: string; fullName: string; dateOfBirth: string | null; sex: string; phone: string | null; matchReason: string }[] = [];
+    try {
+      duplicates = await findDuplicates({ fullName, dateOfBirth, phone: phone ?? undefined, nationalId: nationalId ?? undefined });
+    } catch (error) {
+      app.log.error({ err: error }, "Patient duplicate detection failed");
+      return reply.code(500).send({ error: "duplicate_detection_failed" });
+    }
     if (duplicates.length && confirmDuplicate !== true) {
       return reply.code(409).send({ error: "possible_duplicate_patient", requiresConfirmation: true, duplicates });
     }
